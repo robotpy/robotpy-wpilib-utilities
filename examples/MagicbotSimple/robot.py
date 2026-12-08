@@ -8,19 +8,11 @@
 from typing import override
 
 import wpilib
+import wpilib_drivers
 from magicbot import MagicRobot
 
 from components.component1 import Component1
 from components.component2 import Component2
-
-
-class Talon(wpilib.PWMMotorController):
-    """PWM Talon configuration (pulse widths in microseconds)."""
-
-    def __init__(self, channel):
-        super().__init__(channel)
-        self._set_bounds(2037, 1539, 1513, 1487, 989)
-        self.set_throttle(0)
 
 
 class MyRobot(MagicRobot):
@@ -40,8 +32,8 @@ class MyRobot(MagicRobot):
 
         # TODO: create button example here
 
-        self.component1_motor = Talon(1)
-        self.some_motor = Talon(2)
+        self.component1_motor = wpilib_drivers.PWMSparkMax(1)
+        self.some_motor = wpilib_drivers.PWMSparkMax(2)
 
         self.joystick = wpilib.Joystick(0)
 

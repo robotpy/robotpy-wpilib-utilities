@@ -30,6 +30,11 @@ email = "robotpy@googlegroups.com"
 [project.urls]
 "Source code" = "https://github.com/robotpy/robotpy-wpilib-utilities"
 
+[dependency-groups]
+dev = [
+    "wpilib-drivers>=2027.0.0a7",
+]
+
 [tool.check-wheel-contents]
 toplevel = ["magicbot", "robotpy_ext"]
 
