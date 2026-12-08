@@ -10,4 +10,3 @@ to test basic functionality of just about any robot.
 """
 
 from wpilib.testing.robot_tests import *
-from magicbot.magicbot_tests import *
