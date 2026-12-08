@@ -365,7 +365,7 @@ class MagicRobot(wpilib.RobotBase):
             self._loop_delay = delay
             try:
                 # Register the alarm before simulation is allowed to advance.
-                hal.observe_user_program_starting()
+                wpilib.DriverStationBackend.observe_user_program_starting()
 
                 while not self.__done:
                     word = wpilib.DriverStationBackend.get_control_word()
