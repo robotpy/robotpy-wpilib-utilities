@@ -9,7 +9,6 @@ from typing import Callable, Union, Any
 
 import hal
 import wpilib
-import tunables
 
 from ..misc.precise_delay import NotifierDelay
 from ..misc.simple_watchdog import SimpleWatchdog
@@ -20,21 +19,20 @@ logger = logging.getLogger("autonomous")
 class AutonomousModeSelector:
     """
     This object loads all modules in a specified python package, and tries
-    to automatically discover autonomous modes from them. Each module is
-    added to a ``SendableChooser`` object, which allows the user to select
-    one of them via SmartDashboard.
+    to automatically discover autonomous modes from them. Each autonomous
+    mode is published to the Driver Station as an autonomous opmode.
+    This provides a way to use opmodes for autonomous without switching to OpModeRobot.
 
-    Autonomous mode objects must implement the following functions:
+    Autonomous mode classes must implement the following functions:
 
     - ``on_enable`` - Called when autonomous mode is initially enabled
     - ``on_disable`` - Called when autonomous mode is no longer active
     - ``on_iteration`` - Called for each iteration of the autonomous control loop
 
-    Your autonomous object may have the following attributes:
+    Your autonomous mode class may have the following attributes:
 
-    - ``MODE_NAME`` - The name of the autonomous mode to display to users
+    - ``MODE_NAME`` - The name of the autonomous mode to display to users (required)
     - ``DISABLED`` - If True, don't allow this mode to be selected
-    - ``DEFAULT`` - If True, this is the default autonomous mode selected
 
     Here is an example of using ``AutonomousModeSelector`` in ``TimedRobot``:
 
@@ -56,15 +54,6 @@ class AutonomousModeSelector:
 
     If you use AutonomousModeSelector, you may also be interested in
     the autonomous state machine helper (:class:`.StatefulAutonomous`).
-
-    Check out the samples in our github repository that show some basic
-    usage of ``AutonomousModeSelector``.
-
-    .. note:: If you use AutonomousModeSelector, then you should add
-              ``robotpy_ext.autonomous.selector_tests`` to your pyfrc
-              unit tests like so::
-
-                  from robotpy_ext.autonomous.selector_tests import *
 
     .. note::
 
@@ -100,12 +89,14 @@ class AutonomousModeSelector:
             logger.warning("Cannot load the '%s' package", autonomous_pkgname)
         else:
             pkgdirs = []
-            pkgfile = getattr(autonomous_pkg, "__file__", None)
+            pkgfile: str | None = getattr(autonomous_pkg, "__file__", None)
             if pkgfile:
                 pkgdirs = [os.path.dirname(os.path.abspath(pkgfile))]
             else:
                 # implicit packages have no __file__, just __path__
-                pkgpath = getattr(autonomous_pkg, "__path__", None)
+                pkgpath: Sequence[str] | None = getattr(
+                    autonomous_pkg, "__path__", None
+                )
                 if pkgpath:
                     pkgdirs = list(set(pkgpath))
 
@@ -122,7 +113,6 @@ class AutonomousModeSelector:
 
             try:
                 module = importlib.import_module("." + module_name, autonomous_pkgname)
-                # module = imp.load_source('.' + module_name, module_filename)
             except:
                 if not wpilib.RobotState.is_fms_attached():
                     raise
@@ -168,42 +158,26 @@ class AutonomousModeSelector:
                         self.modes[instance.MODE_NAME] = instance
 
         # now that we have a bunch of valid autonomous mode objects, let
-        # the user select one using the SmartDashboard.
+        # the user select one using the Driver Station's opmode selector.
 
-        self.chooser = tunables.Selectable[Any]()
-
-        default_modes = []
-        mode_names = []
+        self.opmodes: dict[int, Any] = {}
 
         logger.info("Loaded autonomous modes:")
         for k, v in sorted(self.modes.items()):
             if getattr(v, "DEFAULT", False):
-                logger.info(" -> %s [Default]", k)
-                self.chooser.add_default(k, v)
-                default_modes.append(k)
-            else:
-                logger.info(" -> %s", k)
-                self.chooser.add(k, v)
+                logger.warning(
+                    "Autonomous mode '%s' marked DEFAULT which is deprecated", k
+                )
 
-            mode_names.append(k)
+            opmode_id = wpilib.RobotState.add_opmode(hal.RobotMode.AUTONOMOUS, k)
+            logger.info(" -> %s", k)
+            self.opmodes[opmode_id] = v
 
         if len(self.modes) == 0:
             logger.warning("-- no autonomous modes were loaded!")
 
-        self.chooser.add("None", None)
-
-        if len(default_modes) == 0:
-            self.chooser.set_default("None")
-        elif len(default_modes) != 1:
-            if not wpilib.RobotState.is_fms_attached():
-                raise RuntimeError(
-                    "More than one autonomous mode was specified as default! (modes: {})".format(
-                        ", ".join(default_modes)
-                    )
-                )
-
         # must publish after setting up objects
-        tunables.publish("Autonomous Mode", self.chooser)
+        wpilib.RobotState.publish_opmodes()
 
         logger.info("Autonomous switcher initialized")
 
@@ -367,7 +341,11 @@ class AutonomousModeSelector:
     def _on_autonomous_enable(self) -> None:
         """Selects the active autonomous mode and enables it"""
 
-        self.active_mode = self.chooser.get_selected()
+        opmode_id = wpilib.RobotState.get_opmode_id()
+        if opmode_id != 0:
+            self.active_mode = self.opmodes.get(opmode_id)
+        else:
+            self.active_mode = None
 
         if self.active_mode is not None:
             logger.info("Enabling '%s'", self.active_mode.MODE_NAME)
