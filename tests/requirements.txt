@@ -1,3 +1,4 @@
+mypy~=2.4
 pytest
 pytest-reraise
 robotpy-cli>=2027.0.1b2,<2028
