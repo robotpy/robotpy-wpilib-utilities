@@ -14,5 +14,11 @@ if __name__ == "__main__":
             subprocess.check_call(
                 [sys.executable, "-m", "robotpy", "test", "--builtin"], cwd=example
             )
-            print(f"Type checking example: {example.name}", flush=True)
-            subprocess.check_call(["mypy", "."], cwd=example)
+
+            print(f"Type checking example with mypy: {example.name}", flush=True)
+            subprocess.check_call(["mypy", "--check-untyped-defs", "."], cwd=example)
+            print(f"Type checking example with pyrefly: {example.name}", flush=True)
+            subprocess.check_call(
+                ["pyrefly", "check", "--search-path=.", "--preset=default", "."],
+                cwd=example,
+            )
