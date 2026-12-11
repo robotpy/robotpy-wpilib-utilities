@@ -77,7 +77,6 @@ class MagicRobot(wpilib.RobotBase):
         self._reset_components: list[tuple[dict[str, Any], Any]] = []
 
         self.__done = False
-        self._loop_delay = None
 
         # cache these
         self.__is_ds_attached = wpilib.RobotState.is_ds_attached
@@ -362,24 +361,20 @@ class MagicRobot(wpilib.RobotBase):
         self.robot_init()
 
         with NotifierDelay(self.control_loop_wait_time) as delay:
-            self._loop_delay = delay
-            try:
-                # Register the alarm before simulation is allowed to advance.
-                wpilib.DriverStationBackend.observe_user_program_starting()
+            # Register the alarm before simulation is allowed to advance.
+            wpilib.DriverStationBackend.observe_user_program_starting()
 
-                while not self.__done:
-                    word = wpilib.DriverStationBackend.get_control_word()
+            while not self.__done:
+                word = wpilib.DriverStationBackend.get_control_word()
 
-                    if not word.is_enabled():
-                        self._disabled()
-                    elif word.is_autonomous():
-                        self.autonomous()
-                    elif word.is_utility():
-                        self._utility()
-                    else:
-                        self._operator_control()
-            finally:
-                self._loop_delay = None
+                if not word.is_enabled():
+                    self._disabled(delay)
+                elif word.is_autonomous():
+                    self.autonomous(delay)
+                elif word.is_utility():
+                    self._utility(delay)
+                else:
+                    self._operator_control(delay)
 
     def end_competition(self) -> None:
         """Request shutdown on the next loop tick.
@@ -390,7 +385,7 @@ class MagicRobot(wpilib.RobotBase):
         self.__done = True
         self._automodes.end_competition()
 
-    def autonomous(self) -> None:
+    def autonomous(self, delay: NotifierDelay) -> None:
         """
         MagicRobot will do The Right Thing and automatically load all
         autonomous mode routines defined in the autonomous folder.
@@ -418,10 +413,10 @@ class MagicRobot(wpilib.RobotBase):
             auto_functions,
             self.on_exception,
             watchdog=self.watchdog,
-            delay=self._loop_delay,
+            delay=delay,
         )
 
-    def _disabled(self) -> None:
+    def _disabled(self, delay: NotifierDelay) -> None:
         """
         This function is called in disabled mode. You should not
         override this function; rather, you should override the
@@ -445,8 +440,6 @@ class MagicRobot(wpilib.RobotBase):
         refresh_data = wpilib.DriverStationBackend.refresh_data
         DSControlWord = wpilib.DriverStationBackend.get_control_word
 
-        delay = self._loop_delay
-        assert delay is not None
         while not self.__done:
             refresh_data()
             cw = DSControlWord()
@@ -471,7 +464,7 @@ class MagicRobot(wpilib.RobotBase):
             delay.wait()
             watchdog.reset()
 
-    def _operator_control(self) -> None:
+    def _operator_control(self, delay: NotifierDelay) -> None:
         """
         This function is called in teleoperated mode. You should not
         override this function; rather, you should override the
@@ -500,8 +493,6 @@ class MagicRobot(wpilib.RobotBase):
         refresh_data = wpilib.DriverStationBackend.refresh_data
         get_control_word = wpilib.DriverStationBackend.get_control_word
 
-        delay = self._loop_delay
-        assert delay is not None
         while not self.__done:
             refresh_data()
             word = get_control_word()
@@ -522,7 +513,7 @@ class MagicRobot(wpilib.RobotBase):
             delay.wait()
             watchdog.reset()
 
-    def _utility(self) -> None:
+    def _utility(self, delay: NotifierDelay) -> None:
         """Called when the robot is in utility mode"""
         watchdog = self.watchdog
         watchdog.reset()
@@ -542,8 +533,6 @@ class MagicRobot(wpilib.RobotBase):
         refresh_data = wpilib.DriverStationBackend.refresh_data
         DSControlWord = wpilib.DriverStationBackend.get_control_word
 
-        delay = self._loop_delay
-        assert delay is not None
         while not self.__done:
             refresh_data()
             cw = DSControlWord()
