@@ -1,18 +1,14 @@
-import contextlib
 import importlib
 import inspect
 import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from glob import glob
 from typing import Any
 
 import hal
 import wpilib
 import tunables
-
-from ..misc.precise_delay import NotifierDelay
-from ..misc.simple_watchdog import SimpleWatchdog
 
 logger = logging.getLogger("autonomous")
 
@@ -83,7 +79,6 @@ class AutonomousModeSelector:
 
         self.modes = {}
         self.active_mode = None
-        self.robot_exit = False
 
         logger.info("Begin initializing autonomous mode switcher")
 
@@ -208,122 +203,6 @@ class AutonomousModeSelector:
         tunables.publish("Autonomous Mode", self.chooser)
 
         logger.info("Autonomous switcher initialized")
-
-    def end_competition(self):
-        """
-        If you use :meth:`run`, call this method in your robot's
-        ``end_competition`` method.
-        """
-        self.robot_exit = True
-
-    def run(
-        self,
-        control_loop_wait_time: float = 0.020,
-        iter_fn: Callable[[], None] | Sequence[Callable[[], None]] = None,
-        on_exception: Callable = None,
-        watchdog: wpilib.Watchdog | SimpleWatchdog = None,
-        delay: NotifierDelay | None = None,
-    ) -> None:
-        """
-        This method implements the entire autonomous loop.
-
-        Do not call this from ``TimedRobot`` as this will break the
-        timing of your control loop when your robot switches to teleop.
-
-        This function will NOT exit until autonomous mode has ended. If
-        you need to execute code in all autonomous modes, pass a function
-        or list of functions as the ``iter_fn`` parameter, and they will be
-        called once per autonomous mode iteration.
-
-        :param control_loop_wait_time: Amount of time between iterations in seconds
-        :param iter_fn: Called at the end of every iteration while
-                        autonomous mode is executing
-        :param on_exception: Called when an uncaught exception is raised,
-                             must take a single keyword arg "force_report"
-        :param watchdog: a WPILib Watchdog to feed every iteration
-        :param delay: Optional shared loop delay, owned by the caller
-        """
-        if watchdog is not None:
-            watchdog.reset()
-
-            if isinstance(watchdog, SimpleWatchdog):
-                watchdog_check_expired = watchdog.print_if_expired
-            else:
-
-                def watchdog_check_expired():
-                    if watchdog.is_expired():
-                        watchdog.print_epochs()
-
-        logger.info("Begin autonomous")
-
-        if iter_fn is None:
-            iter_fn = (lambda: None,)
-        elif callable(iter_fn):
-            iter_fn = (iter_fn,)
-
-        if on_exception is None:
-            on_exception = self._on_exception
-
-        # keep track of how much time has passed in autonomous mode
-        timer = wpilib.Timer()
-        timer.start()
-
-        try:
-            self._on_autonomous_enable()
-        except:
-            on_exception(force_report=True)
-        if watchdog is not None:
-            watchdog.add_epoch("auto on_enable")
-
-        #
-        # Autonomous control loop
-        #
-
-        observe = hal.observe_user_program
-        refresh_data = wpilib.DriverStationBackend.refresh_data
-        get_control_word = wpilib.DriverStationBackend.get_control_word
-
-        with (
-            NotifierDelay(control_loop_wait_time)
-            if delay is None
-            else contextlib.nullcontext(delay)
-        ) as delay:
-            while not self.robot_exit:
-                refresh_data()
-                word = get_control_word()
-                if not word.is_autonomous_enabled():
-                    break
-
-                observe(word.get_value())
-                try:
-                    self._on_iteration(timer.get())
-                except:
-                    on_exception()
-                if watchdog is not None:
-                    watchdog.add_epoch("auto on_iteration")
-
-                for fn in iter_fn:
-                    fn()
-
-                if watchdog is not None:
-                    watchdog.disable()
-
-                    watchdog_check_expired()
-
-                delay.wait()
-                if watchdog is not None:
-                    watchdog.reset()
-
-        #
-        # Done with autonomous, finish up
-        #
-
-        try:
-            self.disable()
-        except:
-            on_exception(force_report=True)
-
-        logger.info("Autonomous mode ended")
 
     def start(self) -> None:
         """Start autonomous mode.
