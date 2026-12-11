@@ -35,12 +35,6 @@ _MODE_NAMES = {
     hal.RobotMode.UTILITY: "utility",
 }
 
-_OPMODE_TUNABLE_PREFIXES = {
-    hal.RobotMode.AUTONOMOUS: "autonomous",
-    hal.RobotMode.TELEOPERATED: "teleop",
-    hal.RobotMode.UTILITY: "utility",
-}
-
 
 class MagicRobot(wpilib.RobotBase):
     """
@@ -391,10 +385,9 @@ class MagicRobot(wpilib.RobotBase):
                 wpilib.report_error(f"No opmodes found for mode {mode_id}")
             else:
                 opmode = self._create_opmode(*entry)
-                if opmode is not None:
-                    if not enabled:
-                        self.__opmode_disabled_periodic(opmode)
-                        just_created_opmode = True
+                if opmode is not None and not enabled:
+                    self.__opmode_disabled_periodic(opmode)
+                    just_created_opmode = True
 
         just_called_disabled_init = False
         if self.__last_enabled_state != enabled:
@@ -547,7 +540,6 @@ class MagicRobot(wpilib.RobotBase):
         self.__opmode_name = name
         self.__opmode_started = False
         return opmode
-        
 
     def __opmode_disabled_periodic(self, opmode: wpilib.OpMode) -> None:
         try:
