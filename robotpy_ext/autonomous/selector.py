@@ -3,9 +3,9 @@ import importlib
 import inspect
 import logging
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from glob import glob
-from typing import Callable, Union, Any
+from typing import Any
 
 import hal
 import wpilib
@@ -219,9 +219,9 @@ class AutonomousModeSelector:
     def run(
         self,
         control_loop_wait_time: float = 0.020,
-        iter_fn: Union[Callable[[], None], Sequence[Callable[[], None]]] = None,
+        iter_fn: Callable[[], None] | Sequence[Callable[[], None]] = None,
         on_exception: Callable = None,
-        watchdog: Union[wpilib.Watchdog, SimpleWatchdog] = None,
+        watchdog: wpilib.Watchdog | SimpleWatchdog = None,
         delay: NotifierDelay | None = None,
     ) -> None:
         """
