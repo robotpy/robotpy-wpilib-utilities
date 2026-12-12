@@ -18,7 +18,6 @@ routine to MagicBot without adopting `CommandScheduler`.
 From this directory, run `python -m robotpy sim` and enable autonomous with
 `Library command` selected. The simulated drivetrain travels about half a meter
 and stops. Disable and re-enable autonomous to run the same command again.
-Run the simulation test with `python -m robotpy test --builtin`.
 
 This is a lifecycle integration example, not a complete external-library adapter.
 The runner initializes, executes, and ends commands, but does not provide
