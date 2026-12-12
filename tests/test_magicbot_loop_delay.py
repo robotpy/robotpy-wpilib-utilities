@@ -5,6 +5,7 @@ import pytest
 import wpilib.simulation as sim
 
 from magicbot import MagicRobot
+from magicbot import magicrobot
 from wpilib.testing.pytest_plugin import RobotTestingPlugin
 
 
@@ -24,18 +25,27 @@ def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
     entered = {mode: threading.Event() for mode in ("disabled", "autonomous", "teleop")}
     delays = {}
 
-    def instrument(mode):
-        original = getattr(robot, mode + "_init")
+    def instrument(mode, method):
+        original_method = getattr(robot, method)
+        original_init = getattr(robot, mode + "_init")
+
+        def run(delay):
+            delays[mode] = delay
+            original_method(delay)
 
         def init():
-            delays[mode] = robot._loop_delay
-            original()
+            original_init()
             entered[mode].set()
 
+        monkeypatch.setattr(robot, method, run)
         monkeypatch.setattr(robot, mode + "_init", init)
 
-    for mode in entered:
-        instrument(mode)
+    for mode, method in (
+        ("disabled", "_disabled"),
+        ("autonomous", "autonomous"),
+        ("teleop", "_operator_control"),
+    ):
+        instrument(mode, method)
 
     with control.run_robot():
         control.step_timing(seconds=0.1, autonomous=True, enabled=False)
@@ -49,7 +59,16 @@ def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
 
 
 @pytest.mark.parametrize("mode", ["disabled", "autonomous", "teleop"])
-def test_run_robot_shutdown(control, robot, mode):
+def test_run_robot_shutdown(control, robot, mode, monkeypatch):
+    delays = []
+    notifier_delay = magicrobot.NotifierDelay
+
+    def create_delay(period):
+        delay = notifier_delay(period)
+        delays.append(delay)
+        return delay
+
+    monkeypatch.setattr(magicrobot, "NotifierDelay", create_delay)
     try:
         with control.run_robot():
             control.step_timing(
@@ -57,9 +76,10 @@ def test_run_robot_shutdown(control, robot, mode):
                 autonomous=mode == "autonomous",
                 enabled=mode != "disabled",
             )
-            assert robot._loop_delay is not None
+            assert len(delays) == 1
+            assert delays[0]._notifier is not None
         assert not control.robot_is_alive
-        assert robot._loop_delay is None
+        assert delays[0]._notifier is None
     finally:
         # Also unblock the worker if an assertion inside the context fails:
         # the controller's normal async step is skipped on exceptional exit.
