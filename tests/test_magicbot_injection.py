@@ -1,7 +1,10 @@
 from typing import List, Tuple, Type, TypeVar
 from unittest.mock import Mock
 
+import pytest
+
 import magicbot
+from magicbot.inject import MagicInjectError
 
 
 class Injectable:
@@ -252,6 +255,73 @@ def test_multilevel_annotation_inject():
     assert bot.dup1.var == (1, 2)
     assert bot.dup2.var == (3, 4)
     assert bot.dup3.var == (5, 6)
+
+
+class Controller(DumbComponent):
+    def __init__(self, drive: DumbComponent):
+        self.drive = drive
+
+
+def test_constructor_injects_later_components_in_dependency_order():
+    class Bot(magicbot.MagicRobot):
+        controller: Controller
+        drive: Controller
+        drive_drive: DumbComponent
+
+        def create_objects(self):
+            pass
+
+    bot = _make_bot(Bot)
+    assert bot.controller.drive is bot.drive
+    assert bot.drive.drive is bot.drive_drive
+    assert [name for name, _ in bot._components] == [
+        "controller",
+        "drive",
+        "drive_drive",
+    ]
+
+
+@pytest.mark.parametrize("provide_drive", [False, True])
+def test_constructor_preserves_existing_injections(provide_drive):
+    class Bot(magicbot.MagicRobot):
+        controller: Controller
+        drive: DumbComponent
+
+        def create_objects(self):
+            self.controller_drive = DumbComponent()
+            if provide_drive:
+                self.drive = DumbComponent()
+
+    bot = _make_bot(Bot)
+    expected = bot.drive if provide_drive else bot.controller_drive
+    assert bot.controller.drive is expected
+
+
+def test_constructor_self_dependency():
+    class Bot(magicbot.MagicRobot):
+        drive: Controller
+
+        def create_objects(self):
+            pass
+
+    with pytest.raises(MagicInjectError, match="drive -> drive"):
+        _make_bot(Bot)
+
+
+def test_constructor_dependency_cycle():
+    class Drive(DumbComponent):
+        def __init__(self, controller: Controller):
+            pass
+
+    class Bot(magicbot.MagicRobot):
+        controller: Controller
+        drive: Drive
+
+        def create_objects(self):
+            pass
+
+    with pytest.raises(MagicInjectError, match="controller -> drive -> controller"):
+        _make_bot(Bot)
 
 
 def test_inherited_annotation_inject():

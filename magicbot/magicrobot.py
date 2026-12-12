@@ -17,15 +17,11 @@ from robotpy_ext.autonomous import AutonomousModeSelector
 from robotpy_ext.misc import NotifierDelay
 from robotpy_ext.misc.simple_watchdog import SimpleWatchdog
 
-from .inject import find_injections, get_injection_requests
+from .inject import MagicInjectError, find_injections, get_injection_requests
 from .magic_reset import collect_resets
 from .magic_tunable import collect_feedbacks, setup_tunables, tunable
 
 __all__ = ["MagicRobot"]
-
-
-class MagicInjectError(ValueError):
-    pass
 
 
 class MagicRobot(wpilib.RobotBase):
@@ -593,11 +589,11 @@ class MagicRobot(wpilib.RobotBase):
         # TODO: Will need to order state machine components before
         #       other components just in case
 
-        components = []
+        component_types: dict[str, type] = {}
 
         self.logger.info("Creating magic components")
 
-        # Identify all of the types, and create them
+        # Collect all component types before resolving constructor arguments.
         cls = type(self)
 
         # - Iterate over class variables with type annotations
@@ -621,11 +617,13 @@ class MagicRobot(wpilib.RobotBase):
                     f"{cls.__name__} has a non-type annotation on {m} ({ctyp!r}); lone non-injection variable annotations are disallowed, did you want to assign a static variable?"
                 )
 
-            component = self._create_component(m, ctyp, injectables)
+            component_types[m] = ctyp
 
-            # Store for later
-            components.append((m, component))
-            injectables[m] = component
+        for name in component_types:
+            self._create_component(name, component_types, injectables)
+
+        # Construction may follow dependencies, but execute() uses declaration order.
+        components = [(name, injectables[name]) for name in component_types]
 
         # Sort components so that setup functions can rely on the setup of an
         # injected variable being called already
@@ -678,8 +676,6 @@ class MagicRobot(wpilib.RobotBase):
         self._feedbacks += collect_feedbacks(self, "robot", None)
 
         # Call setup functions for components
-        # This is the one time we call the components out of declaration order
-        # so that dependencies within them don't break
         for cname, component in setup_ordered_components:
             setup = getattr(component, "setup", None)
             if setup is not None:
@@ -719,7 +715,20 @@ class MagicRobot(wpilib.RobotBase):
 
         return injectables
 
-    def _create_component(self, name: str, ctyp: type, injectables: dict[str, Any]):
+    def _create_component(
+        self,
+        name: str,
+        component_types: dict[str, type],
+        injectables: dict[str, Any],
+        ancestors: tuple[str, ...] = (),
+    ) -> None:
+        if name in injectables:
+            return
+        if name in ancestors:
+            cycle = " -> ".join((*ancestors, name))
+            raise MagicInjectError(f"Circular constructor dependency: {cycle}")
+
+        ctyp = component_types[name]
         type_hints = typing.get_type_hints(ctyp.__init__)
         NoneType = type(None)
         init_return_type = type_hints.pop("return", NoneType)
@@ -727,6 +736,21 @@ class MagicRobot(wpilib.RobotBase):
             init_return_type is NoneType
         ), f"{ctyp!r} __init__ had an unexpected non-None return type hint"
         requests = get_injection_requests(type_hints, name)
+
+        # Preserve bindings that already work in declaration order. Only look
+        # ahead if neither the plain nor the prefixed name is available.
+        for n in requests:
+            prefixed = f"{name}_{n}"
+            if injectables.get(n) is not None or injectables.get(prefixed) is not None:
+                continue
+            dependency = n
+            if prefixed in component_types and (n == name or n not in component_types):
+                dependency = prefixed
+            if dependency in component_types:
+                self._create_component(
+                    dependency, component_types, injectables, (*ancestors, name)
+                )
+
         injections = find_injections(requests, injectables, name)
 
         # Create instance, set it on self
@@ -744,7 +768,7 @@ class MagicRobot(wpilib.RobotBase):
 
         self.logger.info("-> %s (class: %s)", name, ctyp.__name__)
 
-        return component
+        injectables[name] = component
 
     def _setup_vars(self, cname: str, component, injectables: dict[str, Any]) -> None:
         self.logger.debug("Injecting magic variables into %s", cname)
