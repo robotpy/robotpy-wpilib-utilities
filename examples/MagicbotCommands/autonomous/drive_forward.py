@@ -3,7 +3,6 @@ from components import AutoCommands
 
 class LibraryAuto:
     MODE_NAME = "Library command"
-    DEFAULT = True
 
     auto_commands: AutoCommands
 

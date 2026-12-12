@@ -39,7 +39,7 @@ class MagicRobot(wpilib.RobotBase):
 
     MagicRobot uses the :class:`.AutonomousModeSelector` to allow you
     to define multiple autonomous modes and to select one of them via
-    the SmartDashboard.
+    OpModes in the Driver Station.
 
     MagicRobot will set the following NetworkTables variables
     automatically:
