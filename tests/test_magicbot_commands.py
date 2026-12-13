@@ -117,8 +117,7 @@ class ComponentRobot(RecordingRobot):
     second: AlsoUsesCommand
 
     def create_objects(self):
-        self._automodes = Mock()
-        self._automodes.modes = {}
+        pass
 
 
 def make_runner():
