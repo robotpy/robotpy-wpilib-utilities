@@ -74,7 +74,6 @@ class Robot(magicbot.MagicRobot):
 
 def test_feedbacks_with_type_hints():
     robot = Robot()
-    robot.robot_init()
     nt = ntcore.NetworkTableInstance.get_default().get_table("components")
 
     robot._do_periodics()

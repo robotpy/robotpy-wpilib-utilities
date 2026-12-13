@@ -82,33 +82,6 @@ class MagicRobot(wpilib.RobotBase):
         self.__is_ds_attached = wpilib.RobotState.is_ds_attached
         self.__tunables_update = tunables.TunableRegistry.update
 
-    def simulation_init(self) -> None:
-        """Robot-wide simulation initialization code should go here.
-
-        Users should override this method for default Robot-wide simulation
-        related initialization which will be called when the robot is first
-        started. It will be called exactly one time after the robot class
-        constructor is called only when the robot is in simulation.
-        """
-        pass
-
-    def simulation_periodic(self) -> None:
-        """Periodic simulation code should go here.
-
-        This function is called in a simulated robot after user code executes.
-        """
-        pass
-
-    def __simulation_periodic(self) -> None:
-        hal.sim_periodic_before()
-        self.simulation_periodic()
-        hal.sim_periodic_after()
-
-    def robot_init(self) -> None:
-        """
-        .. warning:: Internal API, don't override; use :meth:`create_objects` instead
-        """
-
         # Create the user's objects and stuff here
         self.create_objects()
 
@@ -137,6 +110,28 @@ class MagicRobot(wpilib.RobotBase):
             self.__periodics.append(
                 (self.__simulation_periodic, "simulation_periodic()")
             )
+
+    def simulation_init(self) -> None:
+        """Robot-wide simulation initialization code should go here.
+
+        Users should override this method for default Robot-wide simulation
+        related initialization which will be called when the robot is first
+        started. It will be called exactly one time after the robot class
+        constructor is called only when the robot is in simulation.
+        """
+        pass
+
+    def simulation_periodic(self) -> None:
+        """Periodic simulation code should go here.
+
+        This function is called in a simulated robot after user code executes.
+        """
+        pass
+
+    def __simulation_periodic(self) -> None:
+        hal.sim_periodic_before()
+        self.simulation_periodic()
+        hal.sim_periodic_after()
 
     def create_objects(self) -> None:
         """
@@ -357,8 +352,6 @@ class MagicRobot(wpilib.RobotBase):
 
         .. warning:: Internal API, don't override
         """
-
-        self.robot_init()
 
         with NotifierDelay(self.control_loop_wait_time) as delay:
             # Register the alarm before simulation is allowed to advance.
