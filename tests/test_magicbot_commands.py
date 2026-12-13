@@ -125,13 +125,6 @@ def make_runner():
     return None, magicbot.commands.CommandRunner()
 
 
-def make_component_robot() -> ComponentRobot:
-    robot = ComponentRobot()
-    robot.create_objects()
-    robot._create_components()
-    return robot
-
-
 def test_command_runner_initializes_executes_and_finishes_once():
     _, runner = make_runner()
     command = RecordingCommand(finished_after=2)
@@ -290,7 +283,7 @@ def test_command_runner_throttles_reports(monkeypatch):
 
 
 def test_command_runner_works_as_magicbot_component():
-    robot = make_component_robot()
+    robot = ComponentRobot()
 
     robot.first.should_run = True
     robot.first.execute()

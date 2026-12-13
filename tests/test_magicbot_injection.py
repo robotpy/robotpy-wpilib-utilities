@@ -218,10 +218,6 @@ R = TypeVar("R", bound=magicbot.MagicRobot)
 
 def _make_bot(cls: Type[R]) -> R:
     bot = cls()
-    bot.create_objects()
-    bot._automodes = Mock()
-    bot._automodes.modes = {}
-    bot._create_components()
     return bot
 
 
