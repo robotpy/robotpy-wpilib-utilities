@@ -100,12 +100,14 @@ class AutonomousModeSelector:
             logger.warning("Cannot load the '%s' package", autonomous_pkgname)
         else:
             pkgdirs = []
-            pkgfile = getattr(autonomous_pkg, "__file__", None)
+            pkgfile: str | None = getattr(autonomous_pkg, "__file__", None)
             if pkgfile:
                 pkgdirs = [os.path.dirname(os.path.abspath(pkgfile))]
             else:
                 # implicit packages have no __file__, just __path__
-                pkgpath = getattr(autonomous_pkg, "__path__", None)
+                pkgpath: Sequence[str] | None = getattr(
+                    autonomous_pkg, "__path__", None
+                )
                 if pkgpath:
                     pkgdirs = list(set(pkgpath))
 
