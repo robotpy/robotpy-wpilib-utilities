@@ -376,7 +376,6 @@ class MagicRobot(wpilib.RobotBase):
         this call so the loop can wake and free its notifier.
         """
         self.__done = True
-        self._automodes.end_competition()
 
     def autonomous(self, delay: NotifierDelay) -> None:
         """
@@ -401,13 +400,58 @@ class MagicRobot(wpilib.RobotBase):
         if self.use_teleop_in_autonomous:
             auto_functions = (self.teleop_periodic,) + auto_functions
 
-        self._automodes.run(
-            self.control_loop_wait_time,
-            auto_functions,
-            self.on_exception,
-            watchdog=self.watchdog,
-            delay=delay,
-        )
+        auto = self._automodes
+        watchdog = self.watchdog
+        watchdog.reset()
+
+        self.logger.info("Begin autonomous")
+
+        try:
+            auto.start()
+        except:
+            self.on_exception(force_report=True)
+        watchdog.add_epoch("auto on_enable")
+
+        #
+        # Autonomous control loop
+        #
+
+        observe = hal.observe_user_program
+        refresh_data = wpilib.DriverStationBackend.refresh_data
+        get_control_word = wpilib.DriverStationBackend.get_control_word
+
+        while not self.__done:
+            refresh_data()
+            word = get_control_word()
+            if not word.is_autonomous_enabled():
+                break
+
+            observe(word.get_value())
+            try:
+                auto.periodic()
+            except:
+                self.on_exception()
+            watchdog.add_epoch("auto on_iteration")
+
+            for fn in auto_functions:
+                fn()
+
+            # watchdog.disable()
+            watchdog.print_if_expired()
+
+            delay.wait()
+            watchdog.reset()
+
+        #
+        # Done with autonomous, finish up
+        #
+
+        try:
+            auto.disable()
+        except:
+            self.on_exception(force_report=True)
+
+        self.logger.info("Autonomous mode ended")
 
     def _disabled(self, delay: NotifierDelay) -> None:
         """
