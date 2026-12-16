@@ -425,6 +425,213 @@ def test_never_started_close_releases_mode_and_requests():
         robot.end_competition()
 
 
+def test_state_machine_opmode_runs_once_and_restarts_fresh(wpitime):
+    from magicbot import MagicStateMachineOpMode, state, timed_state
+
+    calls = []
+
+    class Routine(MagicStateMachineOpMode):
+        motor: MotorComponent
+
+        def setup(self):
+            calls.append(("setup", id(self)))
+
+        @timed_state(duration=0.1, first=True, next_state="finish")
+        def driving(self, initial_call):
+            calls.append(("driving", initial_call))
+            self.motor.request = 8
+
+        @state
+        def finish(self, initial_call):
+            calls.append(("finish", initial_call))
+            self.done()
+
+    robot = make_robot()
+    robot.add_opmode(Routine, RobotMode.AUTONOMOUS, "routine")
+    robot.publish_opmodes()
+    try:
+        select(robot, "routine", mode=RobotMode.AUTONOMOUS)
+        assert calls[1:] == [("driving", True)]
+        assert ("output", 8) in robot.events
+        wpitime.step(0.05)
+        robot._loop_func()
+        assert calls[-1] == ("driving", False)
+        wpitime.step(0.06)
+        robot._loop_func()
+        assert calls[-1] == ("finish", True)
+        before = list(calls)
+        robot.events.clear()
+        robot._loop_func()
+        assert calls == before
+        assert ("output", 0) in robot.events
+        select(robot, "routine", enabled=False, mode=RobotMode.AUTONOMOUS)
+        select(robot, "routine", mode=RobotMode.AUTONOMOUS)
+        assert calls[-1] == ("driving", True)
+        assert len([c for c in calls if c[0] == "setup"]) == 2
+    finally:
+        robot.end_competition()
+
+
+def test_state_machine_timed_completion_does_not_repeat(wpitime):
+    from magicbot import MagicStateMachineOpMode, timed_state
+
+    calls = []
+
+    class Routine(MagicStateMachineOpMode):
+        @timed_state(duration=0.1, first=True)
+        def running(self):
+            calls.append("running")
+
+    robot = make_robot()
+    robot.add_opmode(Routine, RobotMode.AUTONOMOUS, "routine")
+    robot.publish_opmodes()
+    try:
+        select(robot, "routine", mode=RobotMode.AUTONOMOUS)
+        wpitime.step(0.11)
+        robot._loop_func()
+        robot._loop_func()
+        assert calls == ["running"]
+    finally:
+        robot.end_competition()
+
+
+def test_shared_state_machine_component_order_and_default(wpitime):
+    from magicbot import (
+        MagicOpMode,
+        MagicOpModeRobot,
+        StateMachine,
+        default_state,
+        state,
+    )
+
+    class Assist(StateMachine):
+        motor: MotorComponent
+        events: list
+
+        @state(first=True)
+        def driving(self):
+            self.events.append("controller")
+            self.motor.request = 3
+
+        @default_state
+        def idle(self):
+            self.events.append("default")
+
+    class Robot(MagicOpModeRobot):
+        assist: Assist
+        motor: MotorComponent
+
+        def create_objects(self):
+            self.events = []
+
+    class Behavior(MagicOpMode):
+        assist: Assist
+
+        def periodic(self):
+            self.assist.engage()
+
+    robot = Robot(auto_discover=False)
+    robot.add_opmode(Behavior, RobotMode.TELEOPERATED, "assisted")
+    add_mode(robot, "idle", periodic=lambda self: None)
+    try:
+        select(robot, "assisted")
+        assert robot.events.count("controller") == 1
+        assert robot.events.index("controller") < robot.events.index(("output", 3))
+        assert robot.motor.request == 0
+        select(robot, "assisted", enabled=False)
+        assert not robot.assist.is_executing
+        robot.events.clear()
+        select(robot, "idle")
+        assert "default" in robot.events
+        assert ("output", 0) in robot.events
+    finally:
+        robot.end_competition()
+
+
+def test_failed_start_cancels_pending_shared_machine_engagement():
+    from magicbot import MagicOpMode, MagicOpModeRobot, StateMachine, state
+
+    calls = []
+
+    class Assist(StateMachine):
+        @state(first=True)
+        def running(self):
+            calls.append("unexpected run")
+
+    class Robot(MagicOpModeRobot):
+        assist: Assist
+
+        def create_objects(self):
+            pass
+
+    class Broken(MagicOpMode):
+        assist: Assist
+
+        def start(self):
+            self.assist.engage()
+            raise ValueError("start failed")
+
+    class Idle(MagicOpMode):
+        pass
+
+    robot = Robot(auto_discover=False)
+    robot.add_opmode(Broken, RobotMode.TELEOPERATED, "broken")
+    robot.add_opmode(Idle, RobotMode.TELEOPERATED, "idle")
+    robot.publish_opmodes()
+    try:
+        with pytest.raises(ValueError, match="start failed"):
+            select(robot, "broken")
+        select(robot, "idle")
+        assert not calls
+    finally:
+        robot.end_competition()
+
+
+def test_state_machine_opmode_cancels_on_disable_and_supports_next_state():
+    from magicbot import MagicStateMachineOpMode, state
+
+    instances = []
+    calls = []
+
+    class Routine(MagicStateMachineOpMode):
+        def setup(self):
+            instances.append(self)
+
+        @state(first=True)
+        def first(self, initial_call):
+            calls.append(("first", initial_call))
+            self.next_state("second")
+
+        @state
+        def second(self, initial_call):
+            calls.append(("second", initial_call))
+
+    robot = make_robot()
+    robot.add_opmode(Routine, RobotMode.AUTONOMOUS, "routine")
+    robot.publish_opmodes()
+    try:
+        select(robot, "routine", mode=RobotMode.AUTONOMOUS)
+        robot._loop_func()
+        assert calls == [("first", True), ("second", True)]
+        select(robot, "routine", enabled=False, mode=RobotMode.AUTONOMOUS)
+        assert not instances[0].is_executing
+        select(robot, "routine", mode=RobotMode.AUTONOMOUS)
+        assert instances[1] is not instances[0]
+        assert calls[-1] == ("first", True)
+    finally:
+        robot.end_competition()
+
+
+def test_state_machine_lifecycle_overrides_rejected():
+    from magicbot import MagicStateMachineOpMode
+
+    with pytest.raises(TypeError, match="reserved"):
+
+        class Invalid(MagicStateMachineOpMode):
+            def periodic(self):
+                pass
+
+
 def test_end_exception_still_disables_all_components():
     robot = make_robot()
 

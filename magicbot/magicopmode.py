@@ -4,6 +4,8 @@ from functools import partial
 
 import wpilib
 
+from .state_machine import AutonomousStateMachine, StateMachine
+
 
 class _MagicOpModeInitializationError(RuntimeError):
     """Initialization failed; must not trigger WPILib's TypeError retry."""
@@ -90,3 +92,37 @@ class MagicOpMode(wpilib.OpMode, metaclass=_MagicOpModeMeta):
 
     def close(self) -> None:
         """Release mode-local resources, even if this mode never started."""
+
+
+class MagicStateMachineOpMode(MagicOpMode, AutonomousStateMachine):
+    """A selectable, run-once autonomous-style state machine.
+
+    Define ``@state``/``@timed_state`` methods and optionally ``setup()``.
+    ``done()`` completes the sequence, not the enabled component session.
+    The adapter owns ``start``, ``periodic`` and ``end``; do not override them.
+    Shared :class:`StateMachine` components continue to work independently.
+    """
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        invalid = {"start", "periodic", "end"}.intersection(cls.__dict__)
+        if invalid:
+            raise TypeError(
+                f"State-machine opmode lifecycle is reserved: {', '.join(sorted(invalid))}"
+            )
+
+    def __new__(cls, robot):
+        instance = wpilib.OpMode.__new__(cls)
+        StateMachine._build_states(instance)
+        return instance
+
+    def start(self) -> None:
+        AutonomousStateMachine.on_enable(self)
+
+    def periodic(self) -> None:
+        # on_iteration owns the run-once engagement latch; its time argument
+        # is retained for legacy compatibility but is not used by the machine.
+        AutonomousStateMachine.on_iteration(self, 0.0)
+
+    def end(self) -> None:
+        self.done()
