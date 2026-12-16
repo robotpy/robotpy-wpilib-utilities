@@ -73,38 +73,10 @@ class MagicRobot(wpilib.RobotBase):
         self._reset_components: list[tuple[dict[str, Any], Any]] = []
 
         self.__done = False
-        self._loop_delay = None
 
         # cache these
         self.__is_ds_attached = wpilib.RobotState.is_ds_attached
         self.__tunables_update = tunables.TunableRegistry.update
-
-    def simulation_init(self) -> None:
-        """Robot-wide simulation initialization code should go here.
-
-        Users should override this method for default Robot-wide simulation
-        related initialization which will be called when the robot is first
-        started. It will be called exactly one time after the robot class
-        constructor is called only when the robot is in simulation.
-        """
-        pass
-
-    def simulation_periodic(self) -> None:
-        """Periodic simulation code should go here.
-
-        This function is called in a simulated robot after user code executes.
-        """
-        pass
-
-    def __simulation_periodic(self) -> None:
-        hal.sim_periodic_before()
-        self.simulation_periodic()
-        hal.sim_periodic_after()
-
-    def robot_init(self) -> None:
-        """
-        .. warning:: Internal API, don't override; use :meth:`create_objects` instead
-        """
 
         # Create the user's objects and stuff here
         self.create_objects()
@@ -134,6 +106,28 @@ class MagicRobot(wpilib.RobotBase):
             self.__periodics.append(
                 (self.__simulation_periodic, "simulation_periodic()")
             )
+
+    def simulation_init(self) -> None:
+        """Robot-wide simulation initialization code should go here.
+
+        Users should override this method for default Robot-wide simulation
+        related initialization which will be called when the robot is first
+        started. It will be called exactly one time after the robot class
+        constructor is called only when the robot is in simulation.
+        """
+        pass
+
+    def simulation_periodic(self) -> None:
+        """Periodic simulation code should go here.
+
+        This function is called in a simulated robot after user code executes.
+        """
+        pass
+
+    def __simulation_periodic(self) -> None:
+        hal.sim_periodic_before()
+        self.simulation_periodic()
+        hal.sim_periodic_after()
 
     def create_objects(self) -> None:
         """
@@ -355,27 +349,21 @@ class MagicRobot(wpilib.RobotBase):
         .. warning:: Internal API, don't override
         """
 
-        self.robot_init()
-
         with NotifierDelay(self.control_loop_wait_time) as delay:
-            self._loop_delay = delay
-            try:
-                # Register the alarm before simulation is allowed to advance.
-                wpilib.DriverStationBackend.observe_user_program_starting()
+            # Register the alarm before simulation is allowed to advance.
+            wpilib.DriverStationBackend.observe_user_program_starting()
 
-                while not self.__done:
-                    word = wpilib.DriverStationBackend.get_control_word()
+            while not self.__done:
+                word = wpilib.DriverStationBackend.get_control_word()
 
-                    if not word.is_enabled():
-                        self._disabled()
-                    elif word.is_autonomous():
-                        self.autonomous()
-                    elif word.is_utility():
-                        self._utility()
-                    else:
-                        self._operator_control()
-            finally:
-                self._loop_delay = None
+                if not word.is_enabled():
+                    self._disabled(delay)
+                elif word.is_autonomous():
+                    self.autonomous(delay)
+                elif word.is_utility():
+                    self._utility(delay)
+                else:
+                    self._operator_control(delay)
 
     def end_competition(self) -> None:
         """Request shutdown on the next loop tick.
@@ -384,9 +372,8 @@ class MagicRobot(wpilib.RobotBase):
         this call so the loop can wake and free its notifier.
         """
         self.__done = True
-        self._automodes.end_competition()
 
-    def autonomous(self) -> None:
+    def autonomous(self, delay: NotifierDelay) -> None:
         """
         MagicRobot will do The Right Thing and automatically load all
         autonomous mode routines defined in the autonomous folder.
@@ -409,15 +396,60 @@ class MagicRobot(wpilib.RobotBase):
         if self.use_teleop_in_autonomous:
             auto_functions = (self.teleop_periodic,) + auto_functions
 
-        self._automodes.run(
-            self.control_loop_wait_time,
-            auto_functions,
-            self.on_exception,
-            watchdog=self.watchdog,
-            delay=self._loop_delay,
-        )
+        auto = self._automodes
+        watchdog = self.watchdog
+        watchdog.reset()
 
-    def _disabled(self) -> None:
+        self.logger.info("Begin autonomous")
+
+        try:
+            auto.start()
+        except:
+            self.on_exception(force_report=True)
+        watchdog.add_epoch("auto on_enable")
+
+        #
+        # Autonomous control loop
+        #
+
+        observe = hal.observe_user_program
+        refresh_data = wpilib.DriverStationBackend.refresh_data
+        get_control_word = wpilib.DriverStationBackend.get_control_word
+
+        while not self.__done:
+            refresh_data()
+            word = get_control_word()
+            if not word.is_autonomous_enabled():
+                break
+
+            observe(word.get_value())
+            try:
+                auto.periodic()
+            except:
+                self.on_exception()
+            watchdog.add_epoch("auto on_iteration")
+
+            for fn in auto_functions:
+                fn()
+
+            # watchdog.disable()
+            watchdog.print_if_expired()
+
+            delay.wait()
+            watchdog.reset()
+
+        #
+        # Done with autonomous, finish up
+        #
+
+        try:
+            auto.disable()
+        except:
+            self.on_exception(force_report=True)
+
+        self.logger.info("Autonomous mode ended")
+
+    def _disabled(self, delay: NotifierDelay) -> None:
         """
         This function is called in disabled mode. You should not
         override this function; rather, you should override the
@@ -441,8 +473,6 @@ class MagicRobot(wpilib.RobotBase):
         refresh_data = wpilib.DriverStationBackend.refresh_data
         DSControlWord = wpilib.DriverStationBackend.get_control_word
 
-        delay = self._loop_delay
-        assert delay is not None
         while not self.__done:
             refresh_data()
             cw = DSControlWord()
@@ -467,7 +497,7 @@ class MagicRobot(wpilib.RobotBase):
             delay.wait()
             watchdog.reset()
 
-    def _operator_control(self) -> None:
+    def _operator_control(self, delay: NotifierDelay) -> None:
         """
         This function is called in teleoperated mode. You should not
         override this function; rather, you should override the
@@ -496,8 +526,6 @@ class MagicRobot(wpilib.RobotBase):
         refresh_data = wpilib.DriverStationBackend.refresh_data
         get_control_word = wpilib.DriverStationBackend.get_control_word
 
-        delay = self._loop_delay
-        assert delay is not None
         while not self.__done:
             refresh_data()
             word = get_control_word()
@@ -518,7 +546,7 @@ class MagicRobot(wpilib.RobotBase):
             delay.wait()
             watchdog.reset()
 
-    def _utility(self) -> None:
+    def _utility(self, delay: NotifierDelay) -> None:
         """Called when the robot is in utility mode"""
         watchdog = self.watchdog
         watchdog.reset()
@@ -538,8 +566,6 @@ class MagicRobot(wpilib.RobotBase):
         refresh_data = wpilib.DriverStationBackend.refresh_data
         DSControlWord = wpilib.DriverStationBackend.get_control_word
 
-        delay = self._loop_delay
-        assert delay is not None
         while not self.__done:
             refresh_data()
             cw = DSControlWord()
@@ -725,8 +751,9 @@ class MagicRobot(wpilib.RobotBase):
         if name in injectables:
             return
         if name in ancestors:
-            cycle = " -> ".join((*ancestors, name))
-            raise MagicInjectError(f"Circular constructor dependency: {cycle}")
+            raise MagicInjectError(
+                f"Circular component constructor dependency: {' -> '.join(ancestors)} -> {name}"
+            )
 
         ctyp = component_types[name]
         type_hints = typing.get_type_hints(ctyp.__init__)

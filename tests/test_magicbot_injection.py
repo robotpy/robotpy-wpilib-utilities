@@ -216,20 +216,8 @@ class ExternalDependencyBot(magicbot.MagicRobot):
         self.component_setting = 2.5
 
 
-R = TypeVar("R", bound=magicbot.MagicRobot)
-
-
-def _make_bot(cls: Type[R]) -> R:
-    bot = cls()
-    bot.create_objects()
-    bot._automodes = Mock()
-    bot._automodes.modes = {}
-    bot._create_components()
-    return bot
-
-
 def test_simple_annotation_inject():
-    bot = _make_bot(SimpleBot)
+    bot = SimpleBot()
 
     assert bot.component1.intvar == 1
     assert isinstance(bot.component1.injectable, Injectable)
@@ -249,7 +237,7 @@ def test_simple_annotation_inject():
 
 
 def test_multilevel_annotation_inject():
-    bot = _make_bot(MultilevelBot)
+    bot = MultilevelBot()
 
     assert bot.dup1 is not bot.dup2
     assert bot.dup1.var == (1, 2)
@@ -271,7 +259,7 @@ def test_constructor_injects_later_components_in_dependency_order():
         def create_objects(self):
             pass
 
-    bot = _make_bot(Bot)
+    bot = Bot()
     assert bot.controller.drive is bot.drive
     assert bot.drive.drive is bot.drive_drive
     assert [name for name, _ in bot._components] == [
@@ -292,7 +280,7 @@ def test_constructor_preserves_existing_injections(provide_drive):
             if provide_drive:
                 self.drive = DumbComponent()
 
-    bot = _make_bot(Bot)
+    bot = Bot()
     expected = bot.drive if provide_drive else bot.controller_drive
     assert bot.controller.drive is expected
 
@@ -304,8 +292,11 @@ def test_constructor_self_dependency():
         def create_objects(self):
             pass
 
-    with pytest.raises(MagicInjectError, match="drive -> drive"):
-        _make_bot(Bot)
+    with pytest.raises(
+        MagicInjectError,
+        match="Circular component constructor dependency: drive -> drive",
+    ):
+        Bot()
 
 
 def test_constructor_dependency_cycle():
@@ -321,18 +312,18 @@ def test_constructor_dependency_cycle():
             pass
 
     with pytest.raises(MagicInjectError, match="controller -> drive -> controller"):
-        _make_bot(Bot)
+        Bot()
 
 
 def test_inherited_annotation_inject():
-    bot = _make_bot(InheritBot)
+    bot = InheritBot()
 
     assert bot.component.tupvar == (1, 2)
     assert bot.component.intvar == 1
 
 
 def test_botinherit_annotation_inject():
-    bot = _make_bot(InheritedBot)
+    bot = InheritedBot()
 
     assert isinstance(bot.component_a, DumbComponent)
     assert isinstance(bot.component_b, DumbComponent)
@@ -340,7 +331,7 @@ def test_botinherit_annotation_inject():
 
 
 def test_typehintedbot():
-    bot = _make_bot(TypeHintedBot)
+    bot = TypeHintedBot()
 
     assert isinstance(bot.component, DumbComponent)
     assert bot.some_int == 1
@@ -348,7 +339,7 @@ def test_typehintedbot():
 
 
 def test_typehints_inject():
-    bot = _make_bot(TypeHintsBot)
+    bot = TypeHintsBot()
 
     assert isinstance(bot.component, TypeHintedComponent)
     assert bot.component.some_int == 1
@@ -357,7 +348,7 @@ def test_typehints_inject():
 
 
 def test_toposort_inject():
-    bot = _make_bot(TopoSortBot)
+    bot = TopoSortBot()
     # The above only succeeds if the components are initialised
     # with dependencies within them being accounted for.
     # We want to check that the robot still ticks execute()
@@ -369,6 +360,6 @@ def test_toposort_inject():
 
 
 def test_toposort_ignores_non_component_dependencies():
-    bot = _make_bot(ExternalDependencyBot)
+    bot = ExternalDependencyBot()
 
     assert bot.component.setting == 2.5
