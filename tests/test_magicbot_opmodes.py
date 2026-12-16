@@ -1,6 +1,7 @@
 """Native-loop integration tests (not manual invocations of user hooks)."""
 
 import gc
+import threading
 
 import pytest
 import wpilib
@@ -630,6 +631,146 @@ def test_state_machine_lifecycle_overrides_rejected():
         class Invalid(MagicStateMachineOpMode):
             def periodic(self):
                 pass
+
+
+def test_native_disabled_hooks_run_and_reset_requests_on_error():
+    robot = make_robot()
+    add_mode(robot)
+
+    def disabled_start(self):
+        self.events.append("disabled start")
+        self.motor.request = 17
+        raise ValueError("disabled start failed")
+
+    def disabled_end(self):
+        self.events.append("disabled end")
+
+    robot._loop_func()  # Establish the initial disabled state before enabling.
+    type(robot).disabled_start = disabled_start
+    type(robot).disabled_end = disabled_end
+    try:
+        select(robot, "drive")
+        assert "disabled end" in robot.events
+        with pytest.raises(ValueError, match="disabled start failed"):
+            select(robot, "drive", enabled=False)
+        assert "disabled start" in robot.events
+        assert robot.motor.request == 0
+    finally:
+        robot.end_competition()
+
+
+def test_simulation_start_runs_once_through_native_competition_loop():
+    from magicbot import MagicOpModeRobot
+
+    started = threading.Event()
+    calls = []
+    errors = []
+
+    class Robot(MagicOpModeRobot):
+        def create_objects(self):
+            pass
+
+        def simulation_start(self):
+            super().simulation_start()
+            calls.append("simulation start")
+            started.set()
+
+    robot = Robot(auto_discover=False)
+
+    def run():
+        try:
+            robot.start_competition()
+        except Exception as exc:
+            errors.append(exc)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    try:
+        assert started.wait(2.0), errors
+    finally:
+        robot.end_competition()
+        thread.join(2.0)
+    assert not thread.is_alive()
+    assert not errors
+    assert calls == ["simulation start"]
+
+
+def test_simulation_start_error_resets_requests():
+    robot = make_robot()
+
+    def simulation_start(self):
+        self.motor.request = 23
+        raise ValueError("simulation start failed")
+
+    type(robot).simulation_start = simulation_start
+    try:
+        with pytest.raises(ValueError, match="simulation start failed"):
+            robot.start_competition()
+        assert robot.motor.request == 0
+    finally:
+        robot.end_competition()
+
+
+@pytest.mark.parametrize("blocked_hook", ["on_enable", "execute"])
+def test_shutdown_waits_for_callbacks_and_cleans_up_on_robot_thread(blocked_hook):
+    import hal.simulation
+
+    entered = threading.Event()
+    release = threading.Event()
+    events = []
+    errors = []
+
+    class BlockingMotor(MotorComponent):
+        def on_enable(self):
+            events.append(("enable", threading.get_ident()))
+            if blocked_hook == "on_enable":
+                entered.set()
+                if not release.wait(3.0):
+                    raise TimeoutError("release activation")
+                events.append(("enable returned", threading.get_ident()))
+
+        def execute(self):
+            events.append(("execute", threading.get_ident()))
+            if blocked_hook == "execute":
+                entered.set()
+                if not release.wait(3.0):
+                    raise TimeoutError("release execution")
+                events.append(("execute returned", threading.get_ident()))
+
+        def on_disable(self):
+            events.append(("disable", threading.get_ident()))
+
+    robot = make_robot(component=BlockingMotor)
+    add_mode(robot, close=lambda self: events.append(("close", threading.get_ident())))
+    option = DriverStationSim.get_opmode_options()[0]
+    DriverStationSim.set_ds_attached(True)
+    DriverStationSim.set_robot_mode(RobotMode.TELEOPERATED)
+    DriverStationSim.set_opmode(option.id)
+    DriverStationSim.set_enabled(True)
+    DriverStationSim.notify_new_data()
+
+    def run():
+        try:
+            robot.start_competition()
+        except Exception as exc:
+            errors.append(exc)
+
+    hal.simulation.resume_timing()
+    thread = threading.Thread(target=run)
+    thread.start()
+    try:
+        assert entered.wait(2.0), errors
+        robot.end_competition()
+        during_stop = list(events)
+    finally:
+        release.set()
+        robot.end_competition()
+        thread.join(3.0)
+    assert not thread.is_alive()
+    assert not errors
+    assert not any(name in {"disable", "close"} for name, _ in during_stop)
+    assert [name for name, _ in events][-2:] == ["disable", "close"]
+    assert all(ident == thread.ident for _, ident in events)
 
 
 def test_end_exception_still_disables_all_components():

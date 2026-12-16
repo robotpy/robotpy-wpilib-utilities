@@ -28,7 +28,7 @@ Use WPILib's synchronous sequence: enabled_periodic, opmode periodic, robot_peri
 
 On activation, call component on_enable before the mode's start. On every enabled cycle with an active mode, execute behavior, then components in declaration order, feedback/user robot-periodic work, and transient resets. A shared state-machine component is executed only by the component loop; a state-machine opmode only by its adapter. Users declare controllers before the hardware components whose requests they produce.
 
-On end, cancel the mode, call component on_disable exactly once for the activated component session, and clear transient requests. Cover direct selection transitions as well as disable transitions; teardown does not rely solely on disabled_init. Construction/selection while disabled must not enable components. Closing a never-started mode must still release mode-local registrations without pretending it had an enabled session.
+On end, cancel the mode, call component on_disable exactly once for the activated component session, and clear transient requests. Cover direct selection transitions as well as disable transitions; teardown does not rely solely on disabled_start. Construction/selection while disabled must not enable components. Closing a never-started mode must still release mode-local registrations without pretending it had an enabled session.
 
 Disabled and no-opmode cycles run disabled-safe feedback/user periodic work and resets, but not component execute(). Enabled-with-no-opmode follows the same idle execution policy; exiting a previously active mode performs its normal cleanup. Simulation hooks run once through WPILib, not through a second MagicBot simulation loop.
 
@@ -64,7 +64,7 @@ Use real RobotPy simulation/lifecycle coverage where possible, not only manually
 
 ## Approval points
 
-The established decisions are opt-in APIs, upstream lifecycle ownership, persistent shared components, fresh injected modes, state-machine support, explicit user migration, and executing all shared components in utility modes. This design is pending approval as a whole before product implementation.
+The established decisions are opt-in APIs, upstream lifecycle ownership, persistent shared components, fresh injected modes, state-machine support, explicit user migration, and executing all shared components in utility modes. The user approved this design and the implementation plan, choosing native execution on the feature branch without a worktree.
 
 Recommended boundaries for the initial release: only MagicOpMode-derived classes are supported as selectable behaviors; reject plain WPILib modes clearly rather than silently omitting injection or component lifecycle. Construction/setup failures are fatal initialization errors, not automatic retries. Component-enable or mode-start failures unwind the attempted activation (including cleanup of a component whose enable hook partially ran), clear transient requests, and must not proceed to periodic execution. In development, propagate the error after cleanup; where the existing field error policy consumes it, keep that activation inert until a subsequent lifecycle restart. Do not claim this software cleanup disables DS hardware outputs.
 

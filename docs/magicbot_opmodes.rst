@@ -62,7 +62,10 @@ On disable or an active selection change, opmode ``end()`` runs, all components
 in that activation receive ``on_disable()``, and transient requests are cleared.
 ``close()`` releases opmode-local resources and registrations, including when a
 mode was selected but never enabled. It must tolerate that case. Do not rely on
-Python destruction to release resources.
+Python destruction to release resources. On program shutdown,
+``end_competition()`` only requests that WPILib stop its loop. Final cleanup runs
+on the robot thread after the in-flight callback returns, not concurrently on
+the thread requesting shutdown.
 
 While disabled, the robot and selected mode's ``disabled_periodic()`` hooks can
 perform non-actuating preparation. Feedback, user ``robot_periodic()`` and
@@ -119,6 +122,10 @@ There is no automatic legacy autonomous adapter or chooser bridge:
 * Replace robot-wide ``autonomous_init()``/``teleop_init()`` assumptions with
   opmode ``start()`` or shared component ``on_enable()`` hooks. There is no
   ``use_teleop_in_autonomous`` option; share controllers explicitly.
+* Use WPILib's ``disabled_start()``, ``disabled_end()`` and
+  ``simulation_start()`` hook names, rather than legacy ``disabled_init()``,
+  ``disabled_exit()`` or ``simulation_init()`` names. Simulation startup runs
+  once through the native competition loop.
 * Revisit state formerly kept on autonomous instances: setup now occurs on each
   selection, and a new run constructs a new instance.
 * Account for the new utility component execution policy described above.

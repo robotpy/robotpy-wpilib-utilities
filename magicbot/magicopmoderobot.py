@@ -15,12 +15,12 @@ from ._component_runtime import ComponentRuntime
 _ROBOT_HOOKS = frozenset(
     {
         "enabled_periodic",
-        "disabled_init",
+        "disabled_start",
         "disabled_periodic",
-        "disabled_exit",
+        "disabled_end",
         "none_periodic",
         "driver_station_connected",
-        "simulation_init",
+        "simulation_start",
         "simulation_periodic",
     }
 )
@@ -90,13 +90,13 @@ class MagicOpModeRobot(OpModeRobot):
     def enabled_periodic(self) -> None:
         """User work immediately before the enabled opmode's periodic hook."""
 
-    def disabled_init(self) -> None:
+    def disabled_start(self) -> None:
         """User work when the robot becomes disabled."""
 
     def disabled_periodic(self) -> None:
         """Disabled-safe user work before the selected mode's disabled hook."""
 
-    def disabled_exit(self) -> None:
+    def disabled_end(self) -> None:
         """User work when the robot leaves disabled state."""
 
     def none_periodic(self) -> None:
@@ -105,7 +105,7 @@ class MagicOpModeRobot(OpModeRobot):
     def driver_station_connected(self) -> None:
         """Called once when the Driver Station first connects."""
 
-    def simulation_init(self) -> None:
+    def simulation_start(self) -> None:
         """Initialize simulation, once, through WPILib."""
 
     def simulation_periodic(self) -> None:
@@ -266,12 +266,21 @@ class MagicOpModeRobot(OpModeRobot):
             self._magic_runtime.reset_requests()
             self.on_exception()
 
-    def end_competition(self) -> None:
+    def start_competition(self) -> None:
+        """Run WPILib's loop and finalize resources on its owning thread."""
         try:
+            super().start_competition()
+        finally:
             if self._magic_mode is not None:
                 self._close_mode(self._magic_mode)
-        finally:
-            super().end_competition()
+
+    def end_competition(self) -> None:
+        """Request loop termination; safe to call from another thread.
+
+        Cleanup runs in start_competition() after the in-flight callback returns,
+        never concurrently with activation or component execution.
+        """
+        super().end_competition()
 
     def on_exception(self, force_report: bool = False) -> None:
         """Propagate development errors; report and consume errors under FMS."""
