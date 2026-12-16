@@ -16,6 +16,9 @@ which is where packages like this come in.
   platforms (Windows/Linux/OSX, RoboRio)
 * All pull requests will be tested using Travis-CI
 
+For selectable autonomous, teleop and utility behaviors, see
+:doc:`magicbot_opmodes`, the opt-in native WPILib integration for MagicBot.
+
 .. include:: _sidebar.rst.inc
 
 Indices and tables
