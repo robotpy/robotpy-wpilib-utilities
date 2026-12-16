@@ -1,5 +1,4 @@
 import contextlib
-import inspect
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -20,7 +19,7 @@ from ._component_runtime import (
     inject_attributes,
 )
 from .magic_reset import collect_resets
-from .magic_tunable import collect_feedbacks, setup_tunables, tunable
+from .magic_tunable import collect_feedbacks, setup_tunables
 
 __all__ = ["MagicRobot"]
 

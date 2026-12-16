@@ -4,6 +4,7 @@ import gc
 
 import pytest
 import wpilib
+from magicbot import feedback, will_reset_to
 from hal import RobotMode
 from wpilib._impl import opmode as registry
 from wpilib.opmodes import OpModeRobot
@@ -130,3 +131,312 @@ def test_reserved_mode_hooks_rejected(hook):
 
     with pytest.raises(TypeError, match="reserved"):
         type("Invalid", (MagicOpMode,), {hook: lambda *args: None})
+
+
+class MotorComponent:
+    events: list
+    request = will_reset_to(0)
+
+    def on_enable(self):
+        self.events.append("enable")
+
+    def on_disable(self):
+        self.events.append("disable")
+
+    def execute(self):
+        self.events.append(("output", self.request))
+
+    @feedback
+    def get_request(self) -> int:
+        self.events.append("feedback")
+        return self.request
+
+
+def make_robot(*, discover=False, component=MotorComponent):
+    from magicbot import MagicOpModeRobot
+
+    class Robot(MagicOpModeRobot):
+        motor: component
+
+        def create_objects(self):
+            self.events = []
+            self.hardware = object()
+
+        def robot_periodic(self):
+            super().robot_periodic()
+            self.events.append(("robot", self.motor.request))
+
+        def simulation_periodic(self):
+            self.events.append("simulation")
+
+    return Robot(auto_discover=discover)
+
+
+def add_mode(robot, name="drive", robot_mode=RobotMode.TELEOPERATED, **hooks):
+    from magicbot import MagicOpMode
+
+    class Mode(MagicOpMode):
+        motor: MotorComponent
+        events: list
+
+        def setup(self):
+            self.events.append("setup")
+
+        def start(self):
+            self.events.append("start")
+
+        def periodic(self):
+            self.events.append("periodic")
+            self.motor.request = 5
+
+        def end(self):
+            self.events.append("end")
+
+        def close(self):
+            self.events.append("close")
+
+    for hook, fn in hooks.items():
+        setattr(Mode, hook, fn)
+    robot.add_opmode(Mode, robot_mode, name)
+    robot.publish_opmodes()
+    return Mode
+
+
+@pytest.mark.parametrize(
+    "mode", [RobotMode.TELEOPERATED, RobotMode.AUTONOMOUS, RobotMode.UTILITY]
+)
+def test_same_cycle_order_and_utility_components(mode):
+    robot = make_robot()
+    add_mode(robot, robot_mode=mode)
+    try:
+        select(robot, "drive", mode=mode)
+        assert robot.events == [
+            "setup",
+            "enable",
+            "start",
+            "periodic",
+            ("output", 5),
+            "feedback",
+            ("robot", 5),
+            "simulation",
+        ]
+        assert robot.motor.request == 0
+    finally:
+        robot.end_competition()
+
+
+def test_disabled_and_no_selection_do_not_execute_components():
+    robot = make_robot()
+    add_mode(robot)
+    try:
+        robot._loop_func()
+        assert robot.events == ["feedback", ("robot", 0), "simulation"]
+        robot.events.clear()
+        select(robot, "drive", enabled=False)
+        assert robot.events == ["setup", "feedback", ("robot", 0), "simulation"]
+        robot.events.clear()
+        DriverStationSim.set_opmode(0)
+        DriverStationSim.set_enabled(True)
+        DriverStationSim.notify_new_data()
+        robot._loop_func()
+        assert robot.events == ["close", "feedback", ("robot", 0), "simulation"]
+    finally:
+        robot.end_competition()
+
+
+def test_reselection_and_restart_keep_components_but_replace_modes():
+    robot = make_robot()
+    instances = []
+    add_mode(robot, setup=lambda self: instances.append(self))
+    add_mode(robot, "other", setup=lambda self: instances.append(self))
+    hardware, motor = robot.hardware, robot.motor
+    try:
+        select(robot, "drive")
+        robot.events.clear()
+        select(robot, "other")
+        assert robot.events[:4] == ["end", "disable", "close", "enable"]
+        assert len(instances) == 2 and instances[0] is not instances[1]
+        robot.events.clear()
+        select(robot, "other", enabled=False)
+        assert robot.events[:3] == ["end", "disable", "close"]
+        select(robot, "other", enabled=False)
+        select(robot, "other")
+        assert len(instances) == 3
+        assert robot.motor is motor and robot.hardware is hardware
+    finally:
+        robot.end_competition()
+
+
+@pytest.mark.parametrize("stage", ["enable", "start"])
+@pytest.mark.parametrize("field", [False, True])
+def test_activation_failure_unwinds_and_stays_inert(stage, field):
+    class BrokenMotor(MotorComponent):
+        def on_enable(self):
+            super().on_enable()
+            self.request = 12
+            if stage == "enable":
+                raise ValueError("enable failed")
+
+    robot = make_robot(component=BrokenMotor)
+
+    def start(self):
+        self.events.append("start")
+        if stage == "start":
+            raise ValueError("start failed")
+
+    add_mode(robot, start=start)
+    DriverStationSim.set_fms_attached(field)
+    try:
+        if field:
+            select(robot, "drive")
+        else:
+            with pytest.raises(ValueError, match="failed"):
+                select(robot, "drive")
+        assert robot.events.count("disable") == 1
+        assert robot.motor.request == 0
+        robot.events.clear()
+        select(robot, "drive")
+        assert "periodic" not in robot.events
+        assert not any(isinstance(e, tuple) and e[0] == "output" for e in robot.events)
+        select(robot, "drive", enabled=False)
+        assert "disable" not in robot.events
+    finally:
+        robot.end_competition()
+
+
+def test_discovery_registers_magic_modes_and_rejects_plain_modes():
+    from magicbot import MagicOpMode
+    from wpilib.opmodes import autonomous, teleop, utility
+
+    for decorator in (autonomous, teleop, utility):
+        decorator(
+            type(
+                f"Behavior{decorator.__name__}",
+                (MagicOpMode,),
+                {
+                    "__module__": __name__,
+                    "__qualname__": f"test.<locals>.{decorator.__name__}",
+                },
+            )
+        )
+    robot = make_robot(discover=True)
+    try:
+        assert len(DriverStationSim.get_opmode_options()) == 3
+        with pytest.raises(TypeError, match="MagicOpMode"):
+            robot.add_opmode(wpilib.OpMode, RobotMode.TELEOPERATED, "plain")
+        with pytest.raises(TypeError, match="reserved"):
+            robot.add_opmode_factory(RobotMode.TELEOPERATED, "plain", wpilib.OpMode)
+    finally:
+        robot.end_competition()
+
+    @teleop
+    class Plain(wpilib.OpMode):
+        pass
+
+    with pytest.raises(TypeError, match="MagicOpMode"):
+        make_robot(discover=True)
+    assert not DriverStationSim.get_opmode_options()
+
+
+def test_partial_enable_cleanup_continues_after_disable_failure():
+    from magicbot import MagicOpModeRobot
+
+    class First(MotorComponent):
+        def on_disable(self):
+            self.events.append("first disable")
+            raise RuntimeError("cleanup failed")
+
+    class Second(MotorComponent):
+        def on_enable(self):
+            self.events.append("second enable")
+            self.request = 9
+            raise ValueError("activation failed")
+
+        def on_disable(self):
+            self.events.append("second disable")
+
+    class Robot(MagicOpModeRobot):
+        motor: First
+        second: Second
+
+        def create_objects(self):
+            self.events = []
+
+    robot = Robot(auto_discover=False)
+    add_mode(robot)
+    try:
+        with pytest.raises(ValueError, match="activation failed"):
+            select(robot, "drive")
+        assert "first disable" in robot.events
+        assert "second disable" in robot.events
+        assert robot.second.request == 0
+        assert "start" not in robot.events
+    finally:
+        robot.end_competition()
+
+
+@pytest.mark.parametrize("phase", ["behavior", "component", "robot"])
+def test_exception_resets_requests_even_if_native_loop_aborts(phase):
+    class Broken(MotorComponent):
+        def execute(self):
+            self.request = 20
+            if phase == "component":
+                raise ValueError("component failed")
+            super().execute()
+
+    robot = make_robot(component=Broken)
+
+    def periodic(self):
+        self.motor.request = 15
+        if phase == "behavior":
+            raise ValueError("behavior failed")
+
+    add_mode(robot, periodic=periodic)
+    if phase == "robot":
+
+        def robot_periodic(self):
+            raise ValueError("robot failed")
+
+        type(robot).robot_periodic = robot_periodic
+    try:
+        with pytest.raises(ValueError, match="failed"):
+            select(robot, "drive")
+        assert robot.motor.request == 0
+    finally:
+        robot.end_competition()
+
+
+def test_never_started_close_releases_mode_and_requests():
+    import weakref
+
+    refs = []
+    robot = make_robot()
+    add_mode(robot, setup=lambda self: refs.append(weakref.ref(self)))
+    add_mode(robot, "other")
+    try:
+        select(robot, "drive", enabled=False)
+        assert refs[0]() is not None
+        select(robot, "other", enabled=False)
+        gc.collect()
+        assert refs[0]() is None
+        assert "enable" not in robot.events and "disable" not in robot.events
+        assert robot.events.count("close") == 1
+    finally:
+        robot.end_competition()
+
+
+def test_end_exception_still_disables_all_components():
+    robot = make_robot()
+
+    def end(self):
+        raise ValueError("end failed")
+
+    add_mode(robot, end=end)
+    try:
+        select(robot, "drive")
+        with pytest.raises(ValueError, match="end failed"):
+            select(robot, "drive", enabled=False)
+        assert robot.events.count("disable") == 1
+        assert robot.motor.request == 0
+    finally:
+        robot.end_competition()
