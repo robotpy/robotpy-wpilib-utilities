@@ -3,10 +3,9 @@ from pathlib import Path
 
 import pytest
 import wpilib.simulation as sim
-
-from magicbot import MagicRobot
-from magicbot import magicrobot
 from wpilib.testing.pytest_plugin import RobotTestingPlugin
+
+from magicbot import MagicRobot, magicrobot, magicrobot_base
 
 
 class LoopDelayRobot(MagicRobot):
@@ -41,9 +40,9 @@ def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
         monkeypatch.setattr(robot, mode + "_init", init)
 
     for mode, method in (
-        ("disabled", "_disabled"),
-        ("autonomous", "autonomous"),
-        ("teleop", "_operator_control"),
+        ("disabled", "_disabled_iteration"),
+        ("autonomous", "_autonomous_iteration"),
+        ("teleop", "_teleop_iteration"),
     ):
         instrument(mode, method)
 
@@ -61,7 +60,7 @@ def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
 @pytest.mark.parametrize("mode", ["disabled", "autonomous", "teleop"])
 def test_run_robot_shutdown(control, robot, mode, monkeypatch):
     delays = []
-    notifier_delay = magicrobot.NotifierDelay
+    notifier_delay = magicrobot_base.NotifierDelay
 
     def create_delay(period):
         delay = notifier_delay(period)
