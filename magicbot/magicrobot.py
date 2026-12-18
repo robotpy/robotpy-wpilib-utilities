@@ -1,25 +1,11 @@
-import contextlib
-import inspect
 import logging
-import sys
-import types
-import typing
-from collections.abc import Callable
 from typing import Any
 
 import hal
-import toposort
-import tunables
-import wpilib
-from ntcore import NetworkTableInstance
 
 from robotpy_ext.autonomous import AutonomousModeSelector
-from robotpy_ext.misc import NotifierDelay
-from robotpy_ext.misc.simple_watchdog import SimpleWatchdog
 
-from .inject import find_injections, get_injection_requests
-from .magic_reset import collect_resets
-from .magic_tunable import collect_feedbacks, setup_tunables, tunable
+from .magic_tunable import setup_tunables
 from .magicrobot_base import MagicRobotBase
 
 __all__ = ["MagicRobot"]
@@ -78,7 +64,6 @@ class MagicRobot(MagicRobotBase):
         started. It will be called exactly one time after the robot class
         constructor is called only when the robot is in simulation.
         """
-        pass
 
     def autonomous_init(self) -> None:
         """Initialization code for autonomous mode may go here.
@@ -94,7 +79,6 @@ class MagicRobot(MagicRobotBase):
            This method is called after every component's ``on_enable`` method,
            but before the selected autonomous mode's ``on_enable`` method.
         """
-        pass
 
     def teleop_init(self) -> None:
         """
@@ -106,7 +90,6 @@ class MagicRobot(MagicRobotBase):
         .. note:: The ``on_enable`` functions of all components are called
                   before this function is called.
         """
-        pass
 
     def teleop_periodic(self):
         """
@@ -139,7 +122,6 @@ class MagicRobot(MagicRobotBase):
         .. note:: The ``on_disable`` functions of all components are called
                   before this function is called.
         """
-        pass
 
     def disabled_periodic(self):
         """
@@ -164,29 +146,25 @@ class MagicRobot(MagicRobotBase):
         Users should override this method for initialization code which will be
         called each time the robot enters utility mode.
         """
-        pass
 
     def utility_periodic(self) -> None:
         """Periodic code for utility mode should go here."""
-        pass
 
     #
     # Internal API
     #
 
-    def _loop(self, word) -> None:
+    def _loop(self, word: hal.ControlWord) -> None:
         enabled = word.is_enabled()
         mode = word.get_robot_mode() if enabled else None
 
         previous_mode = self.__last_robot_mode
 
-        # Handle mode transitions
         if mode != previous_mode:
             self._handle_mode_transition(previous_mode, mode)
 
         self.__last_robot_mode = mode
 
-        # Execute current mode
         if not enabled:
             self._disabled_iteration()
 
@@ -200,11 +178,18 @@ class MagicRobot(MagicRobotBase):
             self._teleop_iteration()
 
     def _handle_mode_transition(self, previous_mode, mode) -> None:
-        # Clean up the previous mode
+        # Handle component lifecycle transitions.
+        if previous_mode is None and mode is not None:
+            self._on_mode_enable_components()
+
+        elif previous_mode is not None and mode is None:
+            self._on_mode_disable_components()
+
+        # Clean up the previous mode.
         if previous_mode == hal.RobotMode.AUTONOMOUS:
             self._autonomous_end()
 
-        # Initialize the new mode
+        # Initialize the new mode.
         if mode is None:
             return
 
@@ -212,10 +197,10 @@ class MagicRobot(MagicRobotBase):
             self._autonomous_init()
 
         elif mode == hal.RobotMode.TELEOPERATED:
-            self.teleop_init()
+            self._teleop_init()
 
         elif mode == hal.RobotMode.UTILITY:
-            self.utility_init()
+            self._utility_init()
 
     def _autonomous_init(self) -> None:
         self.__nt_put_mode("auto")
@@ -306,3 +291,27 @@ class MagicRobot(MagicRobotBase):
 
         self.watchdog.add_epoch("utility_periodic()")
         self._do_periodics()
+
+    def _create_additional_objects(self) -> None:
+        self._automodes = AutonomousModeSelector("autonomous")
+
+    def _setup_additional_components(self, injectables: dict[str, Any]) -> None:
+        for mode in self._automodes.modes.values():
+            mode.logger = logging.getLogger(mode.MODE_NAME)
+
+            setup_tunables(
+                mode,
+                mode.MODE_NAME,
+                "autonomous",
+            )
+
+            self._setup_vars(
+                mode.MODE_NAME,
+                mode,
+                injectables,
+            )
+
+        for mode in self._automodes.modes.values():
+            setup = getattr(mode, "setup", None)
+            if setup is not None:
+                setup()
