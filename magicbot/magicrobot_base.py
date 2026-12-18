@@ -76,7 +76,7 @@ class MagicRobotBase(wpilib.RobotBase):
         self.__done = False
 
         # cache these
-        self.__is_ds_attached = wpilib.RobotState.is_ds_attached
+        self._is_ds_attached = wpilib.RobotState.is_ds_attached
         self.__tunables_update = tunables.TunableRegistry.update
 
         # Create the user's objects and stuff here
@@ -90,11 +90,11 @@ class MagicRobotBase(wpilib.RobotBase):
 
         self.__nt = NetworkTableInstance.get_default().get_table("/robot")
 
-        self.__nt_put_is_ds_attached = self.__nt.get_entry("is_ds_attached").set_boolean
-        self.__nt_put_mode = self.__nt.get_entry("mode").set_string
+        self._nt_put_is_ds_attached = self.__nt.get_entry("is_ds_attached").set_boolean
+        self._nt_put_mode = self.__nt.get_entry("mode").set_string
 
         self.__nt.put_boolean("is_simulation", self.is_simulation())
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
+        self._nt_put_is_ds_attached(self._is_ds_attached())
 
         self.watchdog = SimpleWatchdog(self.control_loop_wait_time)
 
@@ -258,10 +258,9 @@ class MagicRobotBase(wpilib.RobotBase):
             # Register the alarm before simulation is allowed to advance.
             wpilib.DriverStationBackend.observe_user_program_starting()
 
-            with NotifierDelay(self.control_loop_wait_time) as delay:
-                while not self.__done:
-                    self.loop_func()
-                    delay.wait()
+            while not self.__done:
+                self._loop_func()
+                delay.wait()
 
     def _loop_func(self) -> None:
         watchdog = self.watchdog
@@ -475,8 +474,6 @@ class MagicRobotBase(wpilib.RobotBase):
         component.logger = logging.getLogger(name)
 
         self.logger.info("-> %s (class: %s)", name, ctyp.__name__)
-
-        self._setup_additional_components(injectables)
 
         return component
 

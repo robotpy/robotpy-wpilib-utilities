@@ -203,8 +203,8 @@ class MagicRobot(MagicRobotBase):
             self._utility_init()
 
     def _autonomous_init(self) -> None:
-        self.__nt_put_mode("auto")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
+        self._nt_put_mode("auto")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
 
         try:
             self.autonomous_init()
@@ -245,8 +245,8 @@ class MagicRobot(MagicRobotBase):
         self.logger.info("Autonomous mode ended")
 
     def _teleop_init(self) -> None:
-        self.__nt_put_mode("teleop")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
+        self._nt_put_mode("teleop")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
 
         try:
             self.teleop_init()
@@ -263,8 +263,8 @@ class MagicRobot(MagicRobotBase):
         self._enabled_periodic()
 
     def _disabled_iteration(self) -> None:
-        self.__nt_put_mode("disabled")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
+        self._nt_put_mode("disabled")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
 
         try:
             self.disabled_periodic()
@@ -275,8 +275,8 @@ class MagicRobot(MagicRobotBase):
         self._do_periodics()
 
     def _utility_init(self) -> None:
-        self.__nt_put_mode("utility")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
+        self._nt_put_mode("utility")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
 
         try:
             self.utility_init()

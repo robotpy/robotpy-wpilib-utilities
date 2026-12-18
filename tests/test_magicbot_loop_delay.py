@@ -5,7 +5,7 @@ import pytest
 import wpilib.simulation as sim
 from wpilib.testing.pytest_plugin import RobotTestingPlugin
 
-from magicbot import MagicRobot, magicrobot, magicrobot_base
+from magicbot import MagicRobot, magicrobot_base
 
 
 class LoopDelayRobot(MagicRobot):
@@ -22,22 +22,28 @@ control = _plugin.control
 
 def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
     entered = {mode: threading.Event() for mode in ("disabled", "autonomous", "teleop")}
-    delays = {}
+    delays = []
+    notifier_delay = magicrobot_base.NotifierDelay
+
+    def create_delay(period):
+        delay = notifier_delay(period)
+        delays.append(delay)
+        return delay
+
+    monkeypatch.setattr(
+        magicrobot_base,
+        "NotifierDelay",
+        create_delay,
+    )
 
     def instrument(mode, method):
         original_method = getattr(robot, method)
-        original_init = getattr(robot, mode + "_init")
 
-        def run(delay):
-            delays[mode] = delay
-            original_method(delay)
-
-        def init():
-            original_init()
+        def run():
             entered[mode].set()
+            original_method()
 
         monkeypatch.setattr(robot, method, run)
-        monkeypatch.setattr(robot, mode + "_init", init)
 
     for mode, method in (
         ("disabled", "_disabled_iteration"),
@@ -49,12 +55,15 @@ def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
     with control.run_robot():
         control.step_timing(seconds=0.1, autonomous=True, enabled=False)
         assert entered["disabled"].wait(2)
+
         control.step_timing(seconds=0.1, autonomous=True, enabled=True)
         assert entered["autonomous"].wait(2)
+
         control.step_timing(seconds=0.1, autonomous=False, enabled=True)
         assert entered["teleop"].wait(2)
-        assert delays["disabled"] is not None
-        assert delays["disabled"] is delays["autonomous"] is delays["teleop"]
+
+        assert len(delays) == 1
+        assert delays[0]._notifier is not None
 
 
 @pytest.mark.parametrize("mode", ["disabled", "autonomous", "teleop"])
@@ -67,7 +76,7 @@ def test_run_robot_shutdown(control, robot, mode, monkeypatch):
         delays.append(delay)
         return delay
 
-    monkeypatch.setattr(magicrobot, "NotifierDelay", create_delay)
+    monkeypatch.setattr(magicrobot_base, "NotifierDelay", create_delay)
     try:
         with control.run_robot():
             control.step_timing(
