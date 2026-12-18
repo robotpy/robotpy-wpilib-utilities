@@ -102,6 +102,8 @@ class MagicRobotBase(wpilib.RobotBase):
             (self.robot_periodic, "robot_periodic()"),
         ]
 
+        self.__last_enabled_state = False
+
         if self.is_simulation():
             self.simulation_init()
             self.__periodics.append(
@@ -256,34 +258,23 @@ class MagicRobotBase(wpilib.RobotBase):
             # Register the alarm before simulation is allowed to advance.
             wpilib.DriverStationBackend.observe_user_program_starting()
 
-            while not self.__done:
-                with NotifierDelay(self.control_loop_wait_time) as delay:
-                    while not self.__done:
-                        self.loop_func()
-                        delay.wait()
+            with NotifierDelay(self.control_loop_wait_time) as delay:
+                while not self.__done:
+                    self.loop_func()
+                    delay.wait()
 
-    def loop_func(self):
-        self.watchdog.reset()
+    def _loop_func(self) -> None:
+        watchdog = self.watchdog
+        watchdog.reset()
 
         wpilib.DriverStationBackend.refresh_data()
         word = wpilib.DriverStationBackend.get_control_word()
 
         try:
-            enabled = word.is_enabled()
-
-            if enabled != self.__last_enabled_state:
-                if enabled:
-                    self._on_mode_enable_components()
-                else:
-                    self._on_mode_disable_components()
-
-                self.__last_enabled_state = enabled
-
             self._loop(word)
-
         finally:
             hal.observe_user_program(word.get_value())
-            self.watchdog.print_if_expired()
+            watchdog.print_if_expired()
 
     def _loop(self, word: hal.ControlWord):
         raise NotImplementedError
@@ -315,6 +306,15 @@ class MagicRobotBase(wpilib.RobotBase):
                     on_disable()
                 except:
                     self.on_exception(force_report=True)
+
+    def _create_additional_objects(self) -> None:
+        """Create implementation-specific objects before component injection."""
+
+    def _setup_additional_components(self, injectables: dict[str, Any]) -> None:
+        """Set up implementation-specific injectable objects."""
+
+    def _robot_init(self) -> None:
+        """Initialization hook called before competition starts."""
 
     def _create_components(self) -> None:
         #
@@ -475,6 +475,8 @@ class MagicRobotBase(wpilib.RobotBase):
         component.logger = logging.getLogger(name)
 
         self.logger.info("-> %s (class: %s)", name, ctyp.__name__)
+
+        self._setup_additional_components(injectables)
 
         return component
 
