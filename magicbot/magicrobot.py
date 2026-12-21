@@ -311,6 +311,7 @@ class MagicRobot(MagicRobotBase):
                 injectables,
             )
 
+    def _finish_additional_components(self) -> None:
         for mode in self._automodes.modes.values():
             setup = getattr(mode, "setup", None)
             if setup is not None:

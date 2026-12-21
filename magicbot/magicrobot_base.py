@@ -13,7 +13,6 @@ import tunables
 import wpilib
 from ntcore import NetworkTableInstance
 
-from robotpy_ext.autonomous import AutonomousModeSelector
 from robotpy_ext.misc import NotifierDelay
 from robotpy_ext.misc.simple_watchdog import SimpleWatchdog
 
@@ -33,7 +32,7 @@ class MagicRobotBase(wpilib.RobotBase):
 
     It is not recommended to use this class directly. Instead, use
     - :class:`MagicRobot` for traditional MagicBot robots or
-    - :class:`OpModeMagicRobot` for OpMode-based robots.
+    - :class:`MagicOpModeRobot` for OpMode-based robots.
 
     This class provides the shared infrastructure used by both implementations,
     including component creation and injection, tunables, feedback, watchdog
@@ -79,11 +78,12 @@ class MagicRobotBase(wpilib.RobotBase):
         self._is_ds_attached = wpilib.RobotState.is_ds_attached
         self.__tunables_update = tunables.TunableRegistry.update
 
+        self._initialize_additional_state()
+
         # Create the user's objects and stuff here
         self.create_objects()
 
-        # Load autonomous modes
-        self._automodes = AutonomousModeSelector("autonomous")
+        self._create_additional_objects()
 
         # Next, create the robot components and wire them together
         self._create_components()
@@ -309,11 +309,14 @@ class MagicRobotBase(wpilib.RobotBase):
     def _create_additional_objects(self) -> None:
         """Create implementation-specific objects before component injection."""
 
+    def _initialize_additional_state(self) -> None:
+        """Initialize implementation-specific state before create_objects()."""
+
     def _setup_additional_components(self, injectables: dict[str, Any]) -> None:
         """Set up implementation-specific injectable objects."""
 
-    def _robot_init(self) -> None:
-        """Initialization hook called before competition starts."""
+    def _finish_additional_components(self) -> None:
+        """Finish setting up implementation-specific injectable objects."""
 
     def _create_components(self) -> None:
         #
@@ -398,11 +401,7 @@ class MagicRobotBase(wpilib.RobotBase):
             self._setup_vars(cname, component, injectables)
             self._setup_reset_vars(component)
 
-        # Do it for autonomous modes too
-        for mode in self._automodes.modes.values():
-            mode.logger = logging.getLogger(mode.MODE_NAME)
-            setup_tunables(mode, mode.MODE_NAME, "autonomous")
-            self._setup_vars(mode.MODE_NAME, mode, injectables)
+        self._setup_additional_components(injectables)
 
         # And for self too
         setup_tunables(self, "robot", None)
@@ -420,10 +419,7 @@ class MagicRobotBase(wpilib.RobotBase):
         for cname, component in components:
             self._feedbacks += collect_feedbacks(component, cname, "components")
 
-        # Call setup functions for autonomous modes
-        for mode in self._automodes.modes.values():
-            if hasattr(mode, "setup"):
-                mode.setup()
+        self._finish_additional_components()
 
         self._components = components
 
