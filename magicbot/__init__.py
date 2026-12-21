@@ -4,6 +4,7 @@ from .magicrobot import MagicRobot
 from .magicrobot_base import MagicRobotBase
 from .state_machine import (
     AutonomousStateMachine,
+    OpModeStateMachine,
     StateMachine,
     default_state,
     state,
@@ -14,6 +15,7 @@ __all__ = (
     "AutonomousStateMachine",
     "MagicRobot",
     "MagicRobotBase",
+    "OpModeStateMachine",
     "StateMachine",
     "default_state",
     "feedback",
