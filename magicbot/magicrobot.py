@@ -8,10 +8,10 @@ from collections.abc import Callable
 from typing import Any
 
 import hal
+import telemetry
 import toposort
 import tunables
 import wpilib
-from ntcore import NetworkTableInstance
 
 from robotpy_ext.autonomous import AutonomousModeSelector
 from robotpy_ext.misc import NotifierDelay
@@ -41,10 +41,9 @@ class MagicRobot(wpilib.RobotBase):
     to define multiple autonomous modes and to select one of them via
     OpModes in the Driver Station.
 
-    MagicRobot will set the following NetworkTables variables
-    automatically:
+    MagicRobot will log the following to the Telemetry API automatically:
 
-    - ``/robot/is_simulation``: True/False
+    - ``/Metadata/is_simulation``: True/False
 
     """
 
@@ -89,8 +88,8 @@ class MagicRobot(wpilib.RobotBase):
         # Next, create the robot components and wire them together
         self._create_components()
 
-        self.__nt = NetworkTableInstance.get_default().get_table("/robot")
-        self.__nt.put_boolean("is_simulation", self.is_simulation())
+        metadata = telemetry.get_table("Metadata")
+        metadata.log("is_simulation", self.is_simulation())
 
         self.watchdog = SimpleWatchdog(self.control_loop_wait_time)
 
