@@ -5,7 +5,7 @@ import pytest
 import wpilib.simulation as sim
 from wpilib.testing.pytest_plugin import RobotTestingPlugin
 
-from magicbot import MagicRobot, magicrobot_base
+from magicbot import MagicRobot, magicrobot
 
 
 class LoopDelayRobot(MagicRobot):
@@ -23,7 +23,7 @@ control = _plugin.control
 def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
     entered = {mode: threading.Event() for mode in ("disabled", "autonomous", "teleop")}
     delays = []
-    notifier_delay = magicrobot_base.NotifierDelay
+    notifier_delay = magicrobot.NotifierDelay
 
     def create_delay(period):
         delay = notifier_delay(period)
@@ -31,7 +31,7 @@ def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
         return delay
 
     monkeypatch.setattr(
-        magicrobot_base,
+        magicrobot,
         "NotifierDelay",
         create_delay,
     )
@@ -69,14 +69,14 @@ def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
 @pytest.mark.parametrize("mode", ["disabled", "autonomous", "teleop"])
 def test_run_robot_shutdown(control, robot, mode, monkeypatch):
     delays = []
-    notifier_delay = magicrobot_base.NotifierDelay
+    notifier_delay = magicrobot.NotifierDelay
 
     def create_delay(period):
         delay = notifier_delay(period)
         delays.append(delay)
         return delay
 
-    monkeypatch.setattr(magicrobot_base, "NotifierDelay", create_delay)
+    monkeypatch.setattr(magicrobot, "NotifierDelay", create_delay)
     try:
         with control.run_robot():
             control.step_timing(

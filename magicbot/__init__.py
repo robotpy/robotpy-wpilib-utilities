@@ -1,7 +1,6 @@
 from .magic_reset import will_reset_to
 from .magic_tunable import feedback, tunable
-from .magicrobot import MagicRobot
-from .magicrobot_base import MagicRobotBase
+from .magicrobot import MagicRobot, MagicRobotBase
 from .state_machine import (
     AutonomousStateMachine,
     StateMachine,
