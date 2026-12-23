@@ -34,7 +34,7 @@ class MagicRobotBase(wpilib.RobotBase):
     It is not recommended to use this class directly. Instead, use
     - :class:`MagicRobot` for traditional MagicBot robots or
     - :class:`OpModeMagicRobot` for OpMode-based robots.
-    
+
     This class provides the shared infrastructure used by both implementations,
     including component creation and injection, tunables, feedback, watchdog
     management, and the central control loop.
@@ -458,9 +458,9 @@ class MagicRobotBase(wpilib.RobotBase):
         type_hints = typing.get_type_hints(ctyp.__init__)
         NoneType = type(None)
         init_return_type = type_hints.pop("return", NoneType)
-        assert init_return_type is NoneType, (
-            f"{ctyp!r} __init__ had an unexpected non-None return type hint"
-        )
+        assert (
+            init_return_type is NoneType
+        ), f"{ctyp!r} __init__ had an unexpected non-None return type hint"
         requests = get_injection_requests(type_hints, name)
         injections = find_injections(requests, injectables, name)
 
