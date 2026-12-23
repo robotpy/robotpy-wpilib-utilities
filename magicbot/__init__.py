@@ -1,4 +1,6 @@
 from .magicrobot import MagicRobot
+from .magicopmode import MagicOpMode, MagicStateMachineOpMode
+from .magicopmoderobot import MagicOpModeRobot
 from .magic_tunable import feedback, tunable
 from .magic_reset import will_reset_to
 
@@ -12,6 +14,9 @@ from .state_machine import (
 
 __all__ = (
     "MagicRobot",
+    "MagicOpMode",
+    "MagicOpModeRobot",
+    "MagicStateMachineOpMode",
     "feedback",
     "tunable",
     "will_reset_to",

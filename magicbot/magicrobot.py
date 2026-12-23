@@ -1,14 +1,9 @@
 import contextlib
-import inspect
 import logging
-import sys
-import types
-import typing
 from collections.abc import Callable
 from typing import Any
 
 import hal
-import toposort
 import tunables
 import wpilib
 from ntcore import NetworkTableInstance
@@ -17,9 +12,14 @@ from robotpy_ext.autonomous import AutonomousModeSelector
 from robotpy_ext.misc import NotifierDelay
 from robotpy_ext.misc.simple_watchdog import SimpleWatchdog
 
-from .inject import find_injections, get_injection_requests
+from ._component_runtime import (
+    collect_injectables,
+    create_component,
+    discover_components,
+    inject_attributes,
+)
 from .magic_reset import collect_resets
-from .magic_tunable import collect_feedbacks, setup_tunables, tunable
+from .magic_tunable import collect_feedbacks, setup_tunables
 
 __all__ = ["MagicRobot"]
 
@@ -610,81 +610,11 @@ class MagicRobot(wpilib.RobotBase):
                     self.on_exception(force_report=True)
 
     def _create_components(self) -> None:
-        #
-        # TODO: Will need to inject into any autonomous mode component
-        #       too, as they're a bit different
-        #
-
-        # TODO: Will need to order state machine components before
-        #       other components just in case
-
-        components = []
-
         self.logger.info("Creating magic components")
-
-        # Identify all of the types, and create them
-        cls = type(self)
-
-        # - Iterate over class variables with type annotations
-        # .. this hack is necessary for pybind11 based modules
-        sys.modules["pybind11_builtins"] = types.SimpleNamespace()  # type: ignore
-
         injectables = self._collect_injectables()
-
-        for m, ctyp in typing.get_type_hints(cls).items():
-            # Ignore private variables
-            if m.startswith("_"):
-                continue
-
-            # If the variable has been set, skip it
-            if hasattr(self, m):
-                continue
-
-            # If the type is not actually a type, give a meaningful error
-            if not isinstance(ctyp, type):
-                raise TypeError(
-                    f"{cls.__name__} has a non-type annotation on {m} ({ctyp!r}); lone non-injection variable annotations are disallowed, did you want to assign a static variable?"
-                )
-
-            component = self._create_component(m, ctyp, injectables)
-
-            # Store for later
-            components.append((m, component))
-            injectables[m] = component
-
-        # Sort components so that setup functions can rely on the setup of an
-        # injected variable being called already
-        component_by_id = {id(component): cname for cname, component in components}
-
-        dag = {}
-        for cname, component in components:
-            setup = getattr(component, "setup", None)
-            if setup is None:
-                dag[cname] = []
-            else:
-                type_hints = typing.get_type_hints(type(component))
-                requests = get_injection_requests(type_hints, cname, component)
-
-                deps = []
-                for n in requests:
-                    injectable = injectables.get(n)
-                    if injectable is None:
-                        injectable = injectables.get(f"{cname}_{n}")
-
-                    # Only include dependencies that are other magic components.
-                    # This keeps toposort nodes aligned with `components` and
-                    # ignores scalar/robot-level injectables (ex: config values).
-                    dep_name = component_by_id.get(id(injectable))
-                    if dep_name is not None:
-                        deps.append(dep_name)
-
-                dag[cname] = deps
-
-        # Create an ordered component list based on possible setup() dependencies
-        setup_ordered_components = [
-            (cname, injectables[cname])
-            for cname in list(toposort.toposort_flatten(dag))
-        ]
+        components, setup_ordered_components = discover_components(
+            self, self._create_component, injectables
+        )
 
         # For each new component, perform magic injection
         for cname, component in components:
@@ -722,62 +652,15 @@ class MagicRobot(wpilib.RobotBase):
         self._components = components
 
     def _collect_injectables(self) -> dict[str, Any]:
-        injectables = {}
-        cls = type(self)
-
-        for n in dir(self):
-            if (
-                n.startswith("_")
-                or n in self._exclude_from_injection
-                or isinstance(getattr(cls, n, None), (property, tunable))
-            ):
-                continue
-
-            o = getattr(self, n)
-
-            # Don't inject methods
-            # TODO: This could actually be a cool capability..
-            if inspect.ismethod(o):
-                continue
-
-            injectables[n] = o
-
-        return injectables
+        return collect_injectables(self)
 
     def _create_component(self, name: str, ctyp: type, injectables: dict[str, Any]):
-        type_hints = typing.get_type_hints(ctyp.__init__)
-        NoneType = type(None)
-        init_return_type = type_hints.pop("return", NoneType)
-        assert (
-            init_return_type is NoneType
-        ), f"{ctyp!r} __init__ had an unexpected non-None return type hint"
-        requests = get_injection_requests(type_hints, name)
-        injections = find_injections(requests, injectables, name)
-
-        # Create instance, set it on self
-        component = ctyp(**injections)
-        setattr(self, name, component)
-
-        # Ensure that mandatory methods are there
-        if not callable(getattr(component, "execute", None)):
-            raise ValueError(
-                f"Component {name} ({component!r}) must have a method named 'execute'"
-            )
-
-        # Automatically inject a logger object
-        component.logger = logging.getLogger(name)
-
-        self.logger.info("-> %s (class: %s)", name, ctyp.__name__)
-
-        return component
+        return create_component(self, name, ctyp, injectables)
 
     def _setup_vars(self, cname: str, component, injectables: dict[str, Any]) -> None:
         self.logger.debug("Injecting magic variables into %s", cname)
 
-        type_hints = typing.get_type_hints(type(component))
-        requests = get_injection_requests(type_hints, cname, component)
-        injections = find_injections(requests, injectables, cname)
-        component.__dict__.update(injections)
+        inject_attributes(cname, component, injectables)
 
     def _setup_reset_vars(self, component) -> None:
         reset_dict = collect_resets(type(component))
