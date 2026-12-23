@@ -8,6 +8,8 @@ __pycache__/
 # Distribution / packaging
 .Python
 env/
+.venv-ci/
+.ci-dist/
 build/
 develop-eggs/
 dist/
@@ -39,6 +41,7 @@ htmlcov/
 .cache
 nosetests.xml
 coverage.xml
+run-ci-tests.ps1
 
 # Translations
 *.mo

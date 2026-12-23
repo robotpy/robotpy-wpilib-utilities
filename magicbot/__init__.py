@@ -1,9 +1,10 @@
-from .magicrobot import MagicRobot
-from .magic_tunable import feedback, tunable
 from .magic_reset import will_reset_to
-
+from .magic_tunable import feedback, tunable
+from .magicrobot import MagicRobot
+from .magicrobot_base import MagicRobotBase
 from .state_machine import (
     AutonomousStateMachine,
+    OpModeStateMachine,
     StateMachine,
     default_state,
     state,
@@ -11,13 +12,15 @@ from .state_machine import (
 )
 
 __all__ = (
-    "MagicRobot",
-    "feedback",
-    "tunable",
-    "will_reset_to",
     "AutonomousStateMachine",
+    "MagicRobot",
+    "MagicRobotBase",
+    "OpModeStateMachine",
     "StateMachine",
     "default_state",
+    "feedback",
     "state",
     "timed_state",
+    "tunable",
+    "will_reset_to",
 )
