@@ -3,10 +3,9 @@ from pathlib import Path
 
 import pytest
 import wpilib.simulation as sim
-
-from magicbot import MagicRobot
-from magicbot import magicrobot
 from wpilib.testing.pytest_plugin import RobotTestingPlugin
+
+from magicbot import MagicRobot, magicrobot
 
 
 class LoopDelayRobot(MagicRobot):
@@ -23,39 +22,48 @@ control = _plugin.control
 
 def test_shared_delay_across_enabled_modes(control, robot, monkeypatch):
     entered = {mode: threading.Event() for mode in ("disabled", "autonomous", "teleop")}
-    delays = {}
+    delays = []
+    notifier_delay = magicrobot.NotifierDelay
+
+    def create_delay(period):
+        delay = notifier_delay(period)
+        delays.append(delay)
+        return delay
+
+    monkeypatch.setattr(
+        magicrobot,
+        "NotifierDelay",
+        create_delay,
+    )
 
     def instrument(mode, method):
         original_method = getattr(robot, method)
-        original_init = getattr(robot, mode + "_init")
 
-        def run(delay):
-            delays[mode] = delay
-            original_method(delay)
-
-        def init():
-            original_init()
+        def run():
             entered[mode].set()
+            original_method()
 
         monkeypatch.setattr(robot, method, run)
-        monkeypatch.setattr(robot, mode + "_init", init)
 
     for mode, method in (
-        ("disabled", "_disabled"),
-        ("autonomous", "autonomous"),
-        ("teleop", "_operator_control"),
+        ("disabled", "_disabled_iteration"),
+        ("autonomous", "_autonomous_iteration"),
+        ("teleop", "_teleop_iteration"),
     ):
         instrument(mode, method)
 
     with control.run_robot():
         control.step_timing(seconds=0.1, autonomous=True, enabled=False)
         assert entered["disabled"].wait(2)
+
         control.step_timing(seconds=0.1, autonomous=True, enabled=True)
         assert entered["autonomous"].wait(2)
+
         control.step_timing(seconds=0.1, autonomous=False, enabled=True)
         assert entered["teleop"].wait(2)
-        assert delays["disabled"] is not None
-        assert delays["disabled"] is delays["autonomous"] is delays["teleop"]
+
+        assert len(delays) == 1
+        assert delays[0]._notifier is not None
 
 
 @pytest.mark.parametrize("mode", ["disabled", "autonomous", "teleop"])

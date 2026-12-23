@@ -21,33 +21,34 @@ from .inject import find_injections, get_injection_requests
 from .magic_reset import collect_resets
 from .magic_tunable import collect_feedbacks, setup_tunables, tunable
 
-__all__ = ["MagicRobot"]
+__all__ = ["MagicRobot", "MagicRobotBase"]
 
 
 class MagicInjectError(ValueError):
     pass
 
 
-class MagicRobot(wpilib.RobotBase):
-    """
-    Robots that use the MagicBot framework should use this as their
-    base robot class. If you use this as your base, you must
-    implement the following methods:
+class MagicRobotBase(wpilib.RobotBase):
+    """Base class for robots using the MagicBot framework.
 
-    - :meth:`create_objects`
-    - :meth:`teleop_periodic`
+    It is not recommended to use this class directly. Instead, use
+    - :class:`MagicRobot` for traditional MagicBot robots or
+    - :class:`OpModeMagicRobot` for OpMode-based robots.
+
+    This class provides the shared infrastructure used by both implementations,
+    including component creation and injection, tunables, feedback, watchdog
+    management, and the central control loop.
 
     MagicRobot uses the :class:`.AutonomousModeSelector` to allow you
     to define multiple autonomous modes and to select one of them via
     OpModes in the Driver Station.
 
-    MagicRobot will set the following NetworkTables variables
-    automatically:
+    Subclasses are responsible for implementing their own robot lifecycle
+    and mode handling.
 
-    - ``/robot/mode``: one of 'disabled', 'auto', 'teleop', or 'utility'
-    - ``/robot/is_simulation``: True/False
-    - ``/robot/is_ds_attached``: True/False
-
+    Subclasses must implement the following methods:
+    - :meth:`create_objects`
+    - :meth:`_loop`
     """
 
     #: Amount of time each loop takes (default is 20ms)
@@ -79,7 +80,7 @@ class MagicRobot(wpilib.RobotBase):
         self.__done = False
 
         # cache these
-        self.__is_ds_attached = wpilib.RobotState.is_ds_attached
+        self._is_ds_attached = wpilib.RobotState.is_ds_attached
         self.__tunables_update = tunables.TunableRegistry.update
 
         # Create the user's objects and stuff here
@@ -93,17 +94,19 @@ class MagicRobot(wpilib.RobotBase):
 
         self.__nt = NetworkTableInstance.get_default().get_table("/robot")
 
-        self.__nt_put_is_ds_attached = self.__nt.get_entry("is_ds_attached").set_boolean
-        self.__nt_put_mode = self.__nt.get_entry("mode").set_string
+        self._nt_put_is_ds_attached = self.__nt.get_entry("is_ds_attached").set_boolean
+        self._nt_put_mode = self.__nt.get_entry("mode").set_string
 
         self.__nt.put_boolean("is_simulation", self.is_simulation())
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
+        self._nt_put_is_ds_attached(self._is_ds_attached())
 
         self.watchdog = SimpleWatchdog(self.control_loop_wait_time)
 
         self.__periodics: list[tuple[Callable[[], None], str]] = [
             (self.robot_periodic, "robot_periodic()"),
         ]
+
+        self.__last_enabled_state = False
 
         if self.is_simulation():
             self.simulation_init()
@@ -119,14 +122,12 @@ class MagicRobot(wpilib.RobotBase):
         started. It will be called exactly one time after the robot class
         constructor is called only when the robot is in simulation.
         """
-        pass
 
     def simulation_periodic(self) -> None:
         """Periodic simulation code should go here.
 
         This function is called in a simulated robot after user code executes.
         """
-        pass
 
     def __simulation_periodic(self) -> None:
         hal.sim_periodic_before()
@@ -154,96 +155,6 @@ class MagicRobot(wpilib.RobotBase):
         """
         raise NotImplementedError
 
-    def autonomous_init(self) -> None:
-        """Initialization code for autonomous mode may go here.
-
-        Users may override this method for initialization code which
-        will be called each time the robot enters autonomous mode,
-        regardless of the selected autonomous mode.
-
-        This can be useful for code that must be run at the beginning of a match.
-
-        .. note::
-
-           This method is called after every component's ``on_enable`` method,
-           but before the selected autonomous mode's ``on_enable`` method.
-        """
-        pass
-
-    def teleop_init(self) -> None:
-        """
-        Initialization code for teleop control code may go here.
-
-        Users may override this method for initialization code which will be
-        called each time the robot enters teleop mode.
-
-        .. note:: The ``on_enable`` functions of all components are called
-                  before this function is called.
-        """
-        pass
-
-    def teleop_periodic(self):
-        """
-        Periodic code for teleop mode should go here.
-
-        Users should override this method for code which will be called
-        periodically at a regular rate while the robot is in teleop mode.
-
-        This code executes before the ``execute`` functions of all
-        components are called.
-
-        .. note:: If you want this function to be called in autonomous
-                  mode, set ``use_teleop_in_autonomous`` to True in your
-                  robot class.
-        """
-        func = self.teleop_periodic.__func__
-        if not hasattr(func, "firstRun"):
-            self.logger.warning(
-                "Default MagicRobot.teleop_periodic() method... Override me!"
-            )
-            func.firstRun = False
-
-    def disabled_init(self) -> None:
-        """
-        Initialization code for disabled mode may go here.
-
-        Users may override this method for initialization code which will be
-        called each time the robot enters disabled mode.
-
-        .. note:: The ``on_disable`` functions of all components are called
-                  before this function is called.
-        """
-        pass
-
-    def disabled_periodic(self):
-        """
-        Periodic code for disabled mode should go here.
-
-        Users should override this method for code which will be called
-        periodically at a regular rate while the robot is in disabled mode.
-
-        This code executes before the ``execute`` functions of all
-        components are called.
-        """
-        func = self.disabled_periodic.__func__
-        if not hasattr(func, "firstRun"):
-            self.logger.warning(
-                "Default MagicRobot.disabled_periodic() method... Override me!"
-            )
-            func.firstRun = False
-
-    def utility_init(self) -> None:
-        """Initialization code for utility mode should go here.
-
-        Users should override this method for initialization code which will be
-        called each time the robot enters utility mode.
-        """
-        pass
-
-    def utility_periodic(self) -> None:
-        """Periodic code for utility mode should go here."""
-        pass
-
     def robot_periodic(self) -> None:
         """
         Periodic code for all modes should go here.
@@ -254,13 +165,7 @@ class MagicRobot(wpilib.RobotBase):
         This function gets called last in each mode.
         You may use it for any code you need to run
         during all modes of the robot (e.g NetworkTables updates)
-
-        The default implementation will update WPILib's Tunables
-        (Not to be confused with Magicbot's which auto updates)
         """
-        watchdog = self.watchdog
-        self.__tunables_update()
-        watchdog.add_epoch("TunableRegistry.update()")
 
     def on_exception(self, force_report: bool = False) -> None:
         """
@@ -358,16 +263,24 @@ class MagicRobot(wpilib.RobotBase):
             wpilib.DriverStationBackend.observe_user_program_starting()
 
             while not self.__done:
-                word = wpilib.DriverStationBackend.get_control_word()
+                self._loop_func()
+                delay.wait()
 
-                if not word.is_enabled():
-                    self._disabled(delay)
-                elif word.is_autonomous():
-                    self.autonomous(delay)
-                elif word.is_utility():
-                    self._utility(delay)
-                else:
-                    self._operator_control(delay)
+    def _loop_func(self) -> None:
+        watchdog = self.watchdog
+        watchdog.reset()
+
+        wpilib.DriverStationBackend.refresh_data()
+        word = wpilib.DriverStationBackend.get_control_word()
+
+        try:
+            self._loop(word)
+        finally:
+            hal.observe_user_program(word.get_value())
+            watchdog.print_if_expired()
+
+    def _loop(self, word: hal.ControlWord):
+        raise NotImplementedError
 
     def end_competition(self) -> None:
         """Request shutdown on the next loop tick.
@@ -376,219 +289,6 @@ class MagicRobot(wpilib.RobotBase):
         this call so the loop can wake and free its notifier.
         """
         self.__done = True
-
-    def autonomous(self, delay: NotifierDelay) -> None:
-        """
-        MagicRobot will do The Right Thing and automatically load all
-        autonomous mode routines defined in the autonomous folder.
-
-        .. warning:: Internal API, don't override
-        """
-
-        self.__nt_put_mode("auto")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
-
-        self._on_mode_enable_components()
-
-        try:
-            self.autonomous_init()
-        except:
-            self.on_exception(force_report=True)
-
-        auto_functions: tuple[Callable[[], None], ...] = (self._enabled_periodic,)
-
-        if self.use_teleop_in_autonomous:
-            auto_functions = (self.teleop_periodic,) + auto_functions
-
-        auto = self._automodes
-        watchdog = self.watchdog
-        watchdog.reset()
-
-        self.logger.info("Begin autonomous")
-
-        try:
-            auto.start()
-        except:
-            self.on_exception(force_report=True)
-        watchdog.add_epoch("auto on_enable")
-
-        #
-        # Autonomous control loop
-        #
-
-        observe = hal.observe_user_program
-        refresh_data = wpilib.DriverStationBackend.refresh_data
-        get_control_word = wpilib.DriverStationBackend.get_control_word
-
-        while not self.__done:
-            refresh_data()
-            word = get_control_word()
-            if not word.is_autonomous_enabled():
-                break
-
-            observe(word.get_value())
-            try:
-                auto.periodic()
-            except:
-                self.on_exception()
-            watchdog.add_epoch("auto on_iteration")
-
-            for fn in auto_functions:
-                fn()
-
-            # watchdog.disable()
-            watchdog.print_if_expired()
-
-            delay.wait()
-            watchdog.reset()
-
-        #
-        # Done with autonomous, finish up
-        #
-
-        try:
-            auto.disable()
-        except:
-            self.on_exception(force_report=True)
-
-        self.logger.info("Autonomous mode ended")
-
-    def _disabled(self, delay: NotifierDelay) -> None:
-        """
-        This function is called in disabled mode. You should not
-        override this function; rather, you should override the
-        :meth:`disabled_periodic` function instead.
-
-        .. warning:: Internal API, don't override
-        """
-        watchdog = self.watchdog
-        watchdog.reset()
-
-        self.__nt_put_mode("disabled")
-        ds_attached = None
-
-        self._on_mode_disable_components()
-        try:
-            self.disabled_init()
-        except:
-            self.on_exception(force_report=True)
-        watchdog.add_epoch("disabled_init()")
-
-        refresh_data = wpilib.DriverStationBackend.refresh_data
-        DSControlWord = wpilib.DriverStationBackend.get_control_word
-
-        while not self.__done:
-            refresh_data()
-            cw = DSControlWord()
-            if cw.is_enabled():
-                break
-
-            if ds_attached != cw.is_ds_attached():
-                ds_attached = not ds_attached
-                self.__nt_put_is_ds_attached(ds_attached)
-
-            hal.observe_user_program(cw.get_value())
-            try:
-                self.disabled_periodic()
-            except:
-                self.on_exception()
-            watchdog.add_epoch("disabled_periodic()")
-
-            self._do_periodics()
-            # watchdog.disable()
-            watchdog.print_if_expired()
-
-            delay.wait()
-            watchdog.reset()
-
-    def _operator_control(self, delay: NotifierDelay) -> None:
-        """
-        This function is called in teleoperated mode. You should not
-        override this function; rather, you should override the
-        :meth:`teleop_periodic` function instead.
-
-        .. warning:: Internal API, don't override
-        """
-        watchdog = self.watchdog
-        watchdog.reset()
-
-        self.__nt_put_mode("teleop")
-        # don't need to update this during teleop -- presumably will switch
-        # modes when ds is no longer attached
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
-
-        # initialize things
-        self._on_mode_enable_components()
-
-        try:
-            self.teleop_init()
-        except:
-            self.on_exception(force_report=True)
-        watchdog.add_epoch("teleop_init()")
-
-        observe = hal.observe_user_program
-        refresh_data = wpilib.DriverStationBackend.refresh_data
-        get_control_word = wpilib.DriverStationBackend.get_control_word
-
-        while not self.__done:
-            refresh_data()
-            word = get_control_word()
-            if not word.is_teleop_enabled():
-                break
-
-            observe(word.get_value())
-            try:
-                self.teleop_periodic()
-            except:
-                self.on_exception()
-            watchdog.add_epoch("teleop_periodic()")
-
-            self._enabled_periodic()
-            # watchdog.disable()
-            watchdog.print_if_expired()
-
-            delay.wait()
-            watchdog.reset()
-
-    def _utility(self, delay: NotifierDelay) -> None:
-        """Called when the robot is in utility mode"""
-        watchdog = self.watchdog
-        watchdog.reset()
-
-        self.__nt_put_mode("utility")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
-
-        # initialize things
-        self._on_mode_enable_components()
-
-        try:
-            self.utility_init()
-        except:
-            self.on_exception(force_report=True)
-        watchdog.add_epoch("utility_init()")
-
-        refresh_data = wpilib.DriverStationBackend.refresh_data
-        DSControlWord = wpilib.DriverStationBackend.get_control_word
-
-        while not self.__done:
-            refresh_data()
-            cw = DSControlWord()
-            if not cw.is_utility_enabled():
-                break
-
-            hal.observe_user_program(cw.get_value())
-            try:
-                self.utility_periodic()
-            except:
-                self.on_exception()
-            watchdog.add_epoch("utility_periodic()")
-
-            self._do_periodics()
-            # watchdog.disable()
-            watchdog.print_if_expired()
-
-            delay.wait()
-            watchdog.reset()
 
     def _on_mode_enable_components(self) -> None:
         # initialize things
@@ -609,6 +309,15 @@ class MagicRobot(wpilib.RobotBase):
                     on_disable()
                 except:
                     self.on_exception(force_report=True)
+
+    def _create_additional_objects(self) -> None:
+        """Create implementation-specific objects before component injection."""
+
+    def _setup_additional_components(self, injectables: dict[str, Any]) -> None:
+        """Set up implementation-specific injectable objects."""
+
+    def _robot_init(self) -> None:
+        """Initialization hook called before competition starts."""
 
     def _create_components(self) -> None:
         #
@@ -801,6 +510,9 @@ class MagicRobot(wpilib.RobotBase):
 
         watchdog.add_epoch("@magicbot.feedback")
 
+        self.__tunables_update()
+        watchdog.add_epoch("TunableRegistry.update()")
+
         for periodic, name in self.__periodics:
             periodic()
             watchdog.add_epoch(name)
@@ -820,3 +532,305 @@ class MagicRobot(wpilib.RobotBase):
             watchdog.add_epoch(name)
 
         self._do_periodics()
+
+
+class MagicRobot(MagicRobotBase):
+    """
+    Robots that use the MagicBot framework should use this as their
+    base robot class. If you use this as your base, you must
+    implement the following methods:
+
+    - :meth:`create_objects`
+    - :meth:`teleop_periodic`
+
+    MagicRobot uses the :class:`.AutonomousModeSelector` to allow you
+    to define multiple autonomous modes and to select one of them via
+    the SmartDashboard.
+
+    MagicRobot will set the following NetworkTables variables
+    automatically:
+
+    - ``/robot/mode``: one of 'disabled', 'auto', 'teleop', or 'utility'
+    - ``/robot/is_simulation``: True/False
+    - ``/robot/is_ds_attached``: True/False
+
+    """
+
+    #: Amount of time each loop takes (default is 20ms)
+    control_loop_wait_time = 0.020
+
+    #: Error report interval: when an FMS is attached, how often should
+    #: uncaught exceptions be reported?
+    error_report_interval = 0.5
+
+    #: A Python logging object that you can use to send messages to the log.
+    #: It is recommended to use this instead of print statements.
+    logger = logging.getLogger("robot")
+
+    #: If True, teleop_periodic will be called in autonomous mode
+    use_teleop_in_autonomous = False
+
+    def __init__(self) -> None:
+        super().__init__()
+
+        self.__last_robot_mode = None
+
+    def simulation_init(self) -> None:
+        """Robot-wide simulation initialization code should go here.
+
+        Users should override this method for default Robot-wide simulation
+        related initialization which will be called when the robot is first
+        started. It will be called exactly one time after the robot class
+        constructor is called only when the robot is in simulation.
+        """
+
+    def autonomous_init(self) -> None:
+        """Initialization code for autonomous mode may go here.
+
+        Users may override this method for initialization code which
+        will be called each time the robot enters autonomous mode,
+        regardless of the selected autonomous mode.
+
+        This can be useful for code that must be run at the beginning of a match.
+
+        .. note::
+
+           This method is called after every component's ``on_enable`` method,
+           but before the selected autonomous mode's ``on_enable`` method.
+        """
+
+    def teleop_init(self) -> None:
+        """
+        Initialization code for teleop control code may go here.
+
+        Users may override this method for initialization code which will be
+        called each time the robot enters teleop mode.
+
+        .. note:: The ``on_enable`` functions of all components are called
+                  before this function is called.
+        """
+
+    def teleop_periodic(self):
+        """
+        Periodic code for teleop mode should go here.
+
+        Users should override this method for code which will be called
+        periodically at a regular rate while the robot is in teleop mode.
+
+        This code executes before the ``execute`` functions of all
+        components are called.
+
+        .. note:: If you want this function to be called in autonomous
+                  mode, set ``use_teleop_in_autonomous`` to True in your
+                  robot class.
+        """
+        func = self.teleop_periodic.__func__
+        if not hasattr(func, "firstRun"):
+            self.logger.warning(
+                "Default MagicRobot.teleop_periodic() method... Override me!"
+            )
+            func.firstRun = False
+
+    def disabled_init(self) -> None:
+        """
+        Initialization code for disabled mode may go here.
+
+        Users may override this method for initialization code which will be
+        called each time the robot enters disabled mode.
+
+        .. note:: The ``on_disable`` functions of all components are called
+                  before this function is called.
+        """
+
+    def disabled_periodic(self):
+        """
+        Periodic code for disabled mode should go here.
+
+        Users should override this method for code which will be called
+        periodically at a regular rate while the robot is in disabled mode.
+
+        This code executes before the ``execute`` functions of all
+        components are called.
+        """
+        func = self.disabled_periodic.__func__
+        if not hasattr(func, "firstRun"):
+            self.logger.warning(
+                "Default MagicRobot.disabled_periodic() method... Override me!"
+            )
+            func.firstRun = False
+
+    def utility_init(self) -> None:
+        """Initialization code for utility mode should go here.
+
+        Users should override this method for initialization code which will be
+        called each time the robot enters utility mode.
+        """
+
+    def utility_periodic(self) -> None:
+        """Periodic code for utility mode should go here."""
+
+    #
+    # Internal API
+    #
+
+    def _loop(self, word: hal.ControlWord) -> None:
+        enabled = word.is_enabled()
+        mode = word.get_robot_mode() if enabled else None
+
+        previous_mode = self.__last_robot_mode
+
+        if mode != previous_mode:
+            self._handle_mode_transition(previous_mode, mode)
+
+        self.__last_robot_mode = mode
+
+        if not enabled:
+            self._disabled_iteration()
+
+        elif mode == hal.RobotMode.AUTONOMOUS:
+            self._autonomous_iteration()
+
+        elif mode == hal.RobotMode.UTILITY:
+            self._utility_iteration()
+
+        else:
+            self._teleop_iteration()
+
+    def _handle_mode_transition(self, previous_mode, mode) -> None:
+        # Handle component lifecycle transitions.
+        if previous_mode is None and mode is not None:
+            self._on_mode_enable_components()
+
+        elif previous_mode is not None and mode is None:
+            self._on_mode_disable_components()
+
+        # Clean up the previous mode.
+        if previous_mode == hal.RobotMode.AUTONOMOUS:
+            self._autonomous_end()
+
+        # Initialize the new mode.
+        if mode is None:
+            return
+
+        if mode == hal.RobotMode.AUTONOMOUS:
+            self._autonomous_init()
+
+        elif mode == hal.RobotMode.TELEOPERATED:
+            self._teleop_init()
+
+        elif mode == hal.RobotMode.UTILITY:
+            self._utility_init()
+
+    def _autonomous_init(self) -> None:
+        self._nt_put_mode("auto")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
+
+        try:
+            self.autonomous_init()
+        except:
+            self.on_exception(force_report=True)
+
+        self.logger.info("Begin autonomous")
+
+        try:
+            self._automodes.start()
+        except:
+            self.on_exception(force_report=True)
+
+        self.watchdog.add_epoch("auto on_enable")
+
+    def _autonomous_iteration(self) -> None:
+        try:
+            self._automodes.periodic()
+        except:
+            self.on_exception()
+
+        self.watchdog.add_epoch("auto on_iteration")
+
+        if self.use_teleop_in_autonomous:
+            try:
+                self.teleop_periodic()
+            except:
+                self.on_exception()
+
+        self._enabled_periodic()
+
+    def _autonomous_end(self) -> None:
+        try:
+            self._automodes.disable()
+        except:
+            self.on_exception(force_report=True)
+
+        self.logger.info("Autonomous mode ended")
+
+    def _teleop_init(self) -> None:
+        self._nt_put_mode("teleop")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
+
+        try:
+            self.teleop_init()
+        except:
+            self.on_exception(force_report=True)
+
+    def _teleop_iteration(self) -> None:
+        try:
+            self.teleop_periodic()
+        except:
+            self.on_exception()
+
+        self.watchdog.add_epoch("teleop_periodic()")
+        self._enabled_periodic()
+
+    def _disabled_iteration(self) -> None:
+        self._nt_put_mode("disabled")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
+
+        try:
+            self.disabled_periodic()
+        except:
+            self.on_exception()
+
+        self.watchdog.add_epoch("disabled_periodic()")
+        self._do_periodics()
+
+    def _utility_init(self) -> None:
+        self._nt_put_mode("utility")
+        self._nt_put_is_ds_attached(self._is_ds_attached())
+
+        try:
+            self.utility_init()
+        except:
+            self.on_exception(force_report=True)
+
+    def _utility_iteration(self) -> None:
+        try:
+            self.utility_periodic()
+        except:
+            self.on_exception()
+
+        self.watchdog.add_epoch("utility_periodic()")
+        self._do_periodics()
+
+    def _create_additional_objects(self) -> None:
+        self._automodes = AutonomousModeSelector("autonomous")
+
+    def _setup_additional_components(self, injectables: dict[str, Any]) -> None:
+        for mode in self._automodes.modes.values():
+            mode.logger = logging.getLogger(mode.MODE_NAME)
+
+            setup_tunables(
+                mode,
+                mode.MODE_NAME,
+                "autonomous",
+            )
+
+            self._setup_vars(
+                mode.MODE_NAME,
+                mode,
+                injectables,
+            )
+
+        for mode in self._automodes.modes.values():
+            setup = getattr(mode, "setup", None)
+            if setup is not None:
+                setup()
