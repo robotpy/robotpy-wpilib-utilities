@@ -34,10 +34,14 @@ class MagicRobotBase(wpilib.RobotBase):
     It is not recommended to use this class directly. Instead, use
     - :class:`MagicRobot` for traditional MagicBot robots or
     - :class:`OpModeMagicRobot` for OpMode-based robots.
-
+    
     This class provides the shared infrastructure used by both implementations,
     including component creation and injection, tunables, feedback, watchdog
     management, and the central control loop.
+
+    MagicRobot uses the :class:`.AutonomousModeSelector` to allow you
+    to define multiple autonomous modes and to select one of them via
+    OpModes in the Driver Station.
 
     Subclasses are responsible for implementing their own robot lifecycle
     and mode handling.

@@ -1,45 +1,9 @@
-import logging
+import warnings
 
-from ntcore.util import SelectableControl
-from wpilib.testing.controller import RobotTestController
+from wpilib.testing.robot_tests import test_opmode
 
-autonomous_seconds = 15
-
-
-def test_all_autonomous(control: RobotTestController):
-    """
-    This test runs all possible autonomous modes that can be selected
-    by the autonomous switcher.
-
-    This should work for most robots. If it doesn't work for yours,
-    and it's not a code issue with your robot, please file a bug on
-    github.
-    """
-
-    logger = logging.getLogger("test-all-autonomous")
-
-    with control.run_robot():
-        # Run disabled for a short period, chooser needs to be
-        # initialized in robotInit
-        control.step_timing(seconds=0.5, autonomous=True, enabled=False)
-
-        # retrieve autonomous modes from chooser here
-        chooser = SelectableControl("Autonomous Mode")
-        choices = chooser.get_choices()
-        if len(choices) == 0:
-            return
-
-        for choice in choices:
-            chooser.set_selected(choice)
-            logger.info(f"{'='*10} Testing '{choice}' {'='*10}")
-
-            # Run disabled for a short period
-            control.step_timing(seconds=0.5, autonomous=True, enabled=False)
-
-            # Run enabled for 15 seconds
-            control.step_timing(
-                seconds=autonomous_seconds, autonomous=True, enabled=True
-            )
-
-            # Disabled for another short period
-            control.step_timing(seconds=0.5, autonomous=True, enabled=False)
+warnings.warn(
+    "test_all_autonomous is removed. Import test_opmode from wpilib.testing.robot_tests instead",
+    DeprecationWarning,
+    stacklevel=2,
+)
