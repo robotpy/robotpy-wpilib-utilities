@@ -44,9 +44,7 @@ class MagicRobot(wpilib.RobotBase):
     MagicRobot will set the following NetworkTables variables
     automatically:
 
-    - ``/robot/mode``: one of 'disabled', 'auto', 'teleop', or 'utility'
     - ``/robot/is_simulation``: True/False
-    - ``/robot/is_ds_attached``: True/False
 
     """
 
@@ -92,12 +90,7 @@ class MagicRobot(wpilib.RobotBase):
         self._create_components()
 
         self.__nt = NetworkTableInstance.get_default().get_table("/robot")
-
-        self.__nt_put_is_ds_attached = self.__nt.get_entry("is_ds_attached").set_boolean
-        self.__nt_put_mode = self.__nt.get_entry("mode").set_string
-
         self.__nt.put_boolean("is_simulation", self.is_simulation())
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
 
         self.watchdog = SimpleWatchdog(self.control_loop_wait_time)
 
@@ -385,9 +378,6 @@ class MagicRobot(wpilib.RobotBase):
         .. warning:: Internal API, don't override
         """
 
-        self.__nt_put_mode("auto")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
-
         self._on_mode_enable_components()
 
         try:
@@ -464,9 +454,6 @@ class MagicRobot(wpilib.RobotBase):
         watchdog = self.watchdog
         watchdog.reset()
 
-        self.__nt_put_mode("disabled")
-        ds_attached = None
-
         self._on_mode_disable_components()
         try:
             self.disabled_init()
@@ -482,10 +469,6 @@ class MagicRobot(wpilib.RobotBase):
             cw = DSControlWord()
             if cw.is_enabled():
                 break
-
-            if ds_attached != cw.is_ds_attached():
-                ds_attached = not ds_attached
-                self.__nt_put_is_ds_attached(ds_attached)
 
             hal.observe_user_program(cw.get_value())
             try:
@@ -511,11 +494,6 @@ class MagicRobot(wpilib.RobotBase):
         """
         watchdog = self.watchdog
         watchdog.reset()
-
-        self.__nt_put_mode("teleop")
-        # don't need to update this during teleop -- presumably will switch
-        # modes when ds is no longer attached
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
 
         # initialize things
         self._on_mode_enable_components()
@@ -554,9 +532,6 @@ class MagicRobot(wpilib.RobotBase):
         """Called when the robot is in utility mode"""
         watchdog = self.watchdog
         watchdog.reset()
-
-        self.__nt_put_mode("utility")
-        self.__nt_put_is_ds_attached(self.__is_ds_attached())
 
         # initialize things
         self._on_mode_enable_components()
