@@ -19,8 +19,8 @@ classifiers = [
 ]
 dependencies = [
   "toposort",
-  "wpilib==2027.0.0a8",
-  "robotpy-commands-v2>=2027.0.0a1,<2027.0.0b1",
+  "wpilib>=2027.0.0a8.post1,<2027.0.0b1",
+  "robotpy-commands-v2>=2027.0.0a8.post1,<2027.0.0b1",
 ]
 
 [[project.authors]]
@@ -32,7 +32,7 @@ email = "robotpy@googlegroups.com"
 
 [dependency-groups]
 dev = [
-    "wpilib-drivers==2027.0.0a8",
+    "wpilib-drivers>=2027.0.0a8.post1",
 ]
 
 [tool.check-wheel-contents]

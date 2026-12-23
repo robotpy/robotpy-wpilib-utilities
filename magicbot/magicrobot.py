@@ -353,12 +353,11 @@ class MagicRobot(wpilib.RobotBase):
         .. warning:: Internal API, don't override
         """
 
+        # Simulation waits for a notifier alarm armed after program start.
+        wpilib.RobotState.observe_user_program_starting()
         with NotifierDelay(self.control_loop_wait_time) as delay:
-            # Register the alarm before simulation is allowed to advance.
-            wpilib.DriverStationBackend.observe_user_program_starting()
-
             while not self.__done:
-                word = wpilib.DriverStationBackend.get_control_word()
+                word = hal.get_control_word()
 
                 if not word.is_enabled():
                     self._disabled(delay)
@@ -418,7 +417,7 @@ class MagicRobot(wpilib.RobotBase):
 
         observe = hal.observe_user_program
         refresh_data = wpilib.DriverStationBackend.refresh_data
-        get_control_word = wpilib.DriverStationBackend.get_control_word
+        get_control_word = hal.get_control_word
 
         while not self.__done:
             refresh_data()
@@ -475,11 +474,11 @@ class MagicRobot(wpilib.RobotBase):
         watchdog.add_epoch("disabled_init()")
 
         refresh_data = wpilib.DriverStationBackend.refresh_data
-        DSControlWord = wpilib.DriverStationBackend.get_control_word
+        get_control_word = hal.get_control_word
 
         while not self.__done:
             refresh_data()
-            cw = DSControlWord()
+            cw = get_control_word()
             if cw.is_enabled():
                 break
 
@@ -528,7 +527,7 @@ class MagicRobot(wpilib.RobotBase):
 
         observe = hal.observe_user_program
         refresh_data = wpilib.DriverStationBackend.refresh_data
-        get_control_word = wpilib.DriverStationBackend.get_control_word
+        get_control_word = hal.get_control_word
 
         while not self.__done:
             refresh_data()
@@ -568,11 +567,11 @@ class MagicRobot(wpilib.RobotBase):
         watchdog.add_epoch("utility_init()")
 
         refresh_data = wpilib.DriverStationBackend.refresh_data
-        DSControlWord = wpilib.DriverStationBackend.get_control_word
+        get_control_word = hal.get_control_word
 
         while not self.__done:
             refresh_data()
-            cw = DSControlWord()
+            cw = get_control_word()
             if not cw.is_utility_enabled():
                 break
 
