@@ -43,7 +43,7 @@ class MagicRobot(wpilib.RobotBase):
 
     MagicRobot will log the following to the Telemetry API automatically:
 
-    - ``/Metadata/is_simulation``: True/False
+    - ``/Metadata/runtime_type``: name of the current :class:`~wpilib.RuntimeType` (one of ``SYSTEMCORE`` or ``SIMULATION``)
 
     """
 
@@ -89,7 +89,7 @@ class MagicRobot(wpilib.RobotBase):
         self._create_components()
 
         metadata = telemetry.get_table("Metadata")
-        metadata.log("is_simulation", self.is_simulation())
+        metadata.log("runtime_type", self.get_runtime_type().name)
 
         self.watchdog = SimpleWatchdog(self.control_loop_wait_time)
 
