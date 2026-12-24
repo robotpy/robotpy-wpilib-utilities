@@ -269,19 +269,25 @@ def test_constructor_injects_later_components_in_dependency_order():
     ]
 
 
-@pytest.mark.parametrize("provide_drive", [False, True])
-def test_constructor_preserves_existing_injections(provide_drive):
+@pytest.mark.parametrize("drive_first", [False, True])
+def test_constructor_preserves_existing_injections(drive_first):
     class Bot(magicbot.MagicRobot):
+        controller_drive: DumbComponent
+
+        def create_objects(self):
+            pass
+
+    class DriveFirstBot(Bot):
+        drive: DumbComponent
+        controller: Controller
+
+    class ControllerFirstBot(Bot):
         controller: Controller
         drive: DumbComponent
 
-        def create_objects(self):
-            self.controller_drive = DumbComponent()
-            if provide_drive:
-                self.drive = DumbComponent()
-
-    bot = Bot()
-    expected = bot.drive if provide_drive else bot.controller_drive
+    bot = DriveFirstBot() if drive_first else ControllerFirstBot()
+    expected = bot.drive if drive_first else bot.controller_drive
+    assert bot.drive is not bot.controller_drive
     assert bot.controller.drive is expected
 
 
