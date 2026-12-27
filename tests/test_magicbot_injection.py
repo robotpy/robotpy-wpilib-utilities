@@ -291,6 +291,19 @@ def test_constructor_preserves_existing_injections(drive_first):
     assert bot.controller.drive is expected
 
 
+def test_constructor_ignores_none_when_resolving_later_prefixed_component():
+    class Bot(magicbot.MagicRobot):
+        controller: Controller
+        controller_drive: DumbComponent
+
+        def create_objects(self):
+            self.drive = None
+
+    bot = Bot()
+    assert bot.drive is None
+    assert bot.controller.drive is bot.controller_drive
+
+
 def test_constructor_self_dependency():
     class Bot(magicbot.MagicRobot):
         drive: Controller

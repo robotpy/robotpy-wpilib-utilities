@@ -732,9 +732,9 @@ class MagicRobot(wpilib.RobotBase):
 
             o = getattr(self, n)
 
-            # Don't inject methods
+            # find_injections treats None as missing. Don't inject methods either.
             # TODO: This could actually be a cool capability..
-            if inspect.ismethod(o):
+            if o is None or inspect.ismethod(o):
                 continue
 
             injectables[n] = o
@@ -768,7 +768,7 @@ class MagicRobot(wpilib.RobotBase):
         # ahead if neither the plain nor the prefixed name is available.
         for n in requests:
             prefixed = f"{name}_{n}"
-            if injectables.get(n) is not None or injectables.get(prefixed) is not None:
+            if n in injectables or prefixed in injectables:
                 continue
             dependency = n
             if prefixed in component_types and (n == name or n not in component_types):
