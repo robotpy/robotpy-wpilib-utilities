@@ -76,17 +76,6 @@ class tunable(Generic[V]):
     # the name of the key is related to the name of the variable name in the
     # robot class
 
-    __slots__ = (
-        "_ntdefault",
-        "_ntsubtable",
-        "_ntwritedefault",
-        "_topic_properties",
-        # "__doc__",
-        "__orig_class__",
-        "_topic_type",
-        "_nt",
-    )
-
     def __init__(
         self,
         default: V,
@@ -94,16 +83,13 @@ class tunable(Generic[V]):
         write_default: bool = True,
         subtable: str | None = None,
         properties: Mapping[str, JsonValue] | None = None,
-        doc=None,
+        doc: str | None = None,
     ) -> None:
-        if doc is not None:
-            warnings.warn("tunable no longer uses the doc argument", stacklevel=2)
-
         self._ntdefault = default
         self._ntsubtable = subtable
         self._ntwritedefault = write_default
         self._topic_properties = properties
-        # self.__doc__ = doc
+        self.__doc__ = doc
 
         # Defer checks for empty sequences to check type hints.
         # Report errors here when we can so the error points to the tunable line.
