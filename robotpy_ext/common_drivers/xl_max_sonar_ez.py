@@ -37,35 +37,3 @@ class MaxSonarEZPulseWidth(driver_base.DriverBase):
         """Return the current sonar sensor reading, in the units specified from the constructor"""
         inches = self.duty_cycle.get_high_time() / 0.000147
         return units.convert(units.inch, self.output_units, inches)
-
-
-class MaxSonarEZAnalog(driver_base.DriverBase):
-    """
-    This is a driver for the MaxSonar EZ series of sonar sensors, using the analog output of the sensor.
-
-    To use this driver, pin 3 on the sensor must be mapped to an analog pin, and the sensor must be on a 5v supply.
-    """
-
-    # This code has actually never been run, so it is extra not-verified!
-    verified = False
-
-    def __init__(self, channel, output_units=units.inch):
-        """Sonar sensor constructor
-
-        :param channel: The analog input index which is wired to the analog output pin (pin 3) on the sensor.
-        :param output_units: The Unit instance specifying the format of value to return
-        """
-
-        # Save value
-        self.output_units = output_units
-
-        # Setup the analog input
-        self.analog = wpilib.AnalogInput(channel)
-
-        # Call the parents
-        super().__init__()
-
-    def get(self):
-        """Return the current sonar sensor reading, in the units specified from the constructor"""
-        centimeters = self.analog.get_voltage() / 0.0049
-        return units.convert(units.centimeter, self.output_units, centimeters)
